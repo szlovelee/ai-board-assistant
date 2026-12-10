@@ -33,9 +33,9 @@
 
 | 구분 | 기술 |
 |---|---|
-| Frontend | |
-| Backend | |
-| Database | |
+| Frontend | HTML·CSS·JavaScript + fetch (선정, 미구현) |
+| Backend | Flask (선정, 미구현) |
+| Database | MongoDB (선정, 미구현) |
 | LLM API | |
 | Embedding | |
 | Vector Store | |
@@ -86,6 +86,8 @@
 ## 6. 데이터 구조
 
 <!-- 게시글/댓글 스키마, seed data 구성 -->
+
+1차 화면·데이터 구성은 [아키텍처 문서](docs/ARCHITECTURE.md)에 정리했다. 개발 중 변경 가능하며 아직 구현 전이다.
 
 ## 7. RAG 구현 방식
 
