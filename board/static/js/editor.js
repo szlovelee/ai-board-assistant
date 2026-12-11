@@ -15,7 +15,7 @@ function insertAtCursor(textarea, text) {
 }
 
 // 작성과 수정이 같은 폼을 쓴다. save(values)는 저장된 글을 돌려준다.
-function postForm({ initial = {}, submitLabel, save, token }) {
+function postForm({ initial = {}, postId = null, submitLabel, save, token }) {
   const initialTags = (initial.tags ?? []).join(", ");
   const status = el("p", { className: "error", role: "alert" });
   const uploadStatus = el("p", { className: "upload-status", role: "status" });
@@ -46,7 +46,7 @@ function postForm({ initial = {}, submitLabel, save, token }) {
       aiStatus.textContent = "AI 제안을 받으려면 본문을 먼저 입력해 주세요.";
       return;
     }
-    const snapshot = { title: title.value, body: body.value };
+    const snapshot = { title: title.value, body: body.value, ...(postId ? { post_id: postId } : {}) };
     const currentTags = tagInput.value;
     aiButton.disabled = true;
     aiStatus.textContent = "제안을 만드는 중…";
@@ -82,6 +82,7 @@ function postForm({ initial = {}, submitLabel, save, token }) {
           el("p", { textContent: `확인할 점: ${issue.reason}` }),
           el("p", { textContent: `수정 제안: ${issue.suggestion}` }))));
       suggestions.replaceChildren(el("h2", { textContent: "AI 제안 · 적용할 내용만 선택하세요" }),
+        ...(result.comment_count ? [el("p", { className: "meta", textContent: `기존 note ${result.comment_count}개를 참고했습니다. 내용은 직접 확인해 주세요.` })] : []),
         titleCompare, applyTitle,
         el("h3", { textContent: "태그 비교" }),
         el("p", { className: "meta", textContent: `현재 태그: ${currentTags || "없음"}` }),
@@ -166,6 +167,7 @@ export async function renderEdit(id, token) {
   if (!isCurrent(token)) return;
   const { form, rail, body } = postForm({
     initial: post,
+    postId: id,
     submitLabel: "수정 저장",
     token,
     save: (values) => api(postUrl(id), { method: "PUT", body: JSON.stringify(values) }),

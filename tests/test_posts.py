@@ -1,8 +1,10 @@
 import os
 import re
 import uuid
+from datetime import datetime, timezone
 
 import pytest
+from bson import ObjectId
 
 from board import create_app
 from board.posts_validation import ValidationError, validate_post, validate_post_update
@@ -291,3 +293,138 @@ def test_explicit_invalid_author_is_rejected_on_create_update_and_note(client, a
     assert client.post(f"/api/posts/{post['id']}/comments", json={"body": "x", "author": author}).status_code == 400
     assert [p["id"] for p in client.get("/api/posts").get_json()["posts"]] == [post["id"]]
     assert client.get(f"/api/posts/{post['id']}").get_json() == post
+
+
+# --- note 수정·삭제와 기존 note ID 추가 ---
+
+NOTE_ID = re.compile(r"^[0-9a-f]{24}$")
+
+
+def add_note(client, post_id, **payload):
+    payload.setdefault("body", "기록")
+    return client.post(f"/api/posts/{post_id}/comments", json=payload)
+
+
+def test_note_update_validation_matches_note_create_and_rejects_author():
+    from board.posts_validation import validate_comment_update
+    assert validate_comment_update({"body": "  고친 기록 "}) == {"body": "고친 기록"}
+    assert validate_comment_update({"body": "x" * 5000}) == {"body": "x" * 5000}
+    for payload in ({"body": " "}, {"body": "x" * 5001}, {"body": 1}, {}, ["x"],
+                    {"body": "b", "author": "AI"}, {"body": "b", "created_at": "2020"}):
+        with pytest.raises(ValidationError):
+            validate_comment_update(payload)
+
+
+@needs_mongo
+def test_new_note_gets_unique_id_and_no_updated_at(client):
+    post = new_post(client).get_json()
+    first = add_note(client, post["id"]).get_json()
+    second = add_note(client, post["id"]).get_json()
+    assert NOTE_ID.match(first["id"]) and NOTE_ID.match(second["id"]) and first["id"] != second["id"]
+    assert first["updated_at"] is None
+    assert client.get(f"/api/posts/{post['id']}").get_json()["comments"] == [first, second]
+
+
+@needs_mongo
+@pytest.mark.parametrize("author", ["student02", "AI"])
+def test_update_note_changes_only_body_and_records_updated_at(client, author):
+    post = new_post(client).get_json()
+    note = add_note(client, post["id"], author=author, body="처음").get_json()
+    other = add_note(client, post["id"], body="다른 note").get_json()
+
+    res = client.put(f"/api/posts/{post['id']}/comments/{note['id']}", json={"body": " 고친 내용 "})
+    assert res.status_code == 200
+    updated = res.get_json()
+    assert {k: updated[k] for k in ("id", "author", "created_at")} == {k: note[k] for k in ("id", "author", "created_at")}
+    assert updated["body"] == "고친 내용"
+    assert ISO_UTC.match(updated["updated_at"]) and updated["updated_at"] >= note["created_at"]
+
+    detail = client.get(f"/api/posts/{post['id']}").get_json()  # 새 요청으로 저장 상태 확인
+    assert detail["comments"] == [updated, other]
+    assert detail["updated_at"] is None  # note 수정은 글 수정 시각을 바꾸지 않는다
+
+
+@needs_mongo
+@pytest.mark.parametrize("payload", [{"body": " "}, {"body": "x" * 5001}, {"body": "b", "author": "x"}, {}, ["x"]])
+def test_update_note_rejects_invalid_input_without_changing(client, payload):
+    post = new_post(client).get_json()
+    note = add_note(client, post["id"]).get_json()
+    res = client.put(f"/api/posts/{post['id']}/comments/{note['id']}", json=payload)
+    assert res.status_code == 400 and res.get_json()["error"]["message"]
+    assert client.get(f"/api/posts/{post['id']}").get_json()["comments"] == [note]
+
+
+@needs_mongo
+def test_delete_note_removes_only_that_note(client):
+    post = new_post(client).get_json()
+    gone = add_note(client, post["id"], body="지울 note").get_json()
+    keep = add_note(client, post["id"], body="남길 note").get_json()
+    res = client.delete(f"/api/posts/{post['id']}/comments/{gone['id']}")
+    assert res.status_code == 204 and res.data == b""
+    assert client.get(f"/api/posts/{post['id']}").get_json()["comments"] == [keep]
+    assert client.get("/api/posts").get_json()["posts"][0]["comment_count"] == 1
+    assert client.delete(f"/api/posts/{post['id']}/comments/{gone['id']}").status_code == 404
+
+
+@needs_mongo
+def test_note_update_and_delete_missing_post_or_note_is_404(client):
+    post = new_post(client).get_json()
+    note = add_note(client, post["id"]).get_json()
+    for pid, nid, message in (("0" * 24, note["id"], "게시글을 찾을 수 없습니다."), ("not-an-id", note["id"], "게시글을 찾을 수 없습니다."),
+                              (post["id"], "0" * 24, "note를 찾을 수 없습니다."), (post["id"], "nope", "note를 찾을 수 없습니다.")):
+        for res in (client.put(f"/api/posts/{pid}/comments/{nid}", json={"body": "b"}),
+                    client.delete(f"/api/posts/{pid}/comments/{nid}")):
+            assert res.status_code == 404 and res.get_json()["error"]["message"] == message
+    assert client.get(f"/api/posts/{post['id']}").get_json()["comments"] == [note]
+
+
+@needs_mongo
+def test_note_ids_command_adds_ids_to_legacy_notes_idempotently(client):
+    app = client.application
+    posts = app.extensions["mongo_client"][app.config["MONGO_DB_NAME"]]["posts"]
+    legacy = [{"author": "a", "body": "옛 note 1", "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc)},
+              {"author": "AI", "body": "Q: x\nA : y", "created_at": datetime(2026, 1, 2, tzinfo=timezone.utc)}]
+    old_id = posts.insert_one({"title": "옛 글", "body": "b", "author": "u", "tags": [],
+                               "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc), "comments": [dict(c) for c in legacy]}).inserted_id
+    mixed = new_post(client).get_json()
+    new_note = add_note(client, mixed["id"]).get_json()
+    posts.update_one({"_id": ObjectId(mixed["id"])}, {"$push": {"comments": dict(legacy[0])}})
+    before = client.get(f"/api/posts/{mixed['id']}").get_json()["comments"]
+    before_new = before[0]
+    assert before[1]["id"] is None  # ID가 없는 기존 note는 null로 내보낸다
+
+    runner = app.test_cli_runner()
+    first = runner.invoke(args=["note-ids"])
+    assert first.exit_code == 0, first.output
+    assert first.output.strip() == "note ID 추가: 글 2개, note 3개"
+    doc = posts.find_one({"_id": old_id})
+    ids = [c["id"] for c in doc["comments"]]
+    assert all(NOTE_ID.match(i) for i in ids) and len(set(ids)) == 2
+    assert [{k: v for k, v in c.items() if k != "id"} for c in doc["comments"]] == legacy  # 내용·작성자·시각 그대로
+    mixed_after = client.get(f"/api/posts/{mixed['id']}").get_json()["comments"]
+    assert mixed_after[0] == before_new == new_note and NOTE_ID.match(mixed_after[1]["id"])
+
+    snapshot = list(posts.find({}, sort=[("_id", 1)]))
+    again = runner.invoke(args=["note-ids"])
+    assert again.exit_code == 0 and again.output.strip() == "note ID 추가: 글 0개, note 0개"
+    assert list(posts.find({}, sort=[("_id", 1)])) == snapshot
+
+    # 추가된 ID로 수정·삭제할 수 있다
+    assert client.put(f"/api/posts/{old_id}/comments/{ids[1]}", json={"body": "고침"}).get_json()["author"] == "AI"
+    assert client.delete(f"/api/posts/{old_id}/comments/{ids[0]}").status_code == 204
+
+
+# --- note Markdown: 원문 body와 글 본문과 같은 변환기로 만든 body_html ---
+
+@needs_mongo
+def test_note_responses_include_body_html_rendered_like_post_body(client):
+    post = new_post(client).get_json()
+    src = "**굵게**\n다음 줄<br>강제\n\n- 목록\n\n$x^2$\n\n<script>alert(1)</script>"
+    created = add_note(client, post["id"], body=src).get_json()
+    assert created["body"] == src and created["body_html"] == render_markdown(src)
+    assert "<script>" not in created["body_html"]
+
+    updated = client.put(f"/api/posts/{post['id']}/comments/{created['id']}", json={"body": "Q: 질문\n\nA : 설명"}).get_json()
+    assert updated["body"] == "Q: 질문\n\nA : 설명"
+    assert updated["body_html"] == "<p>Q: 질문</p>\n<p>A : 설명</p>\n"
+    assert client.get(f"/api/posts/{post['id']}").get_json()["comments"] == [updated]

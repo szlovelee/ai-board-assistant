@@ -62,9 +62,27 @@ def _aside_rule(state, startLine, endLine, silent):
     return True
 
 
+_BR = re.compile(r"<br ?/?>", re.IGNORECASE)
+
+
+def _br_rule(state, silent):
+    """속성 없는 `<br>`, `<br/>`, `<br />`(대소문자 무관)만 줄바꿈으로 바꾼다. 원문 HTML은 계속 꺼져 있다.
+
+    코드 span·수식·escape는 앞선 규칙이 먼저 소비하므로 그 안의 `<br>`은 글자로 남는다.
+    """
+    m = _BR.match(state.src, state.pos)
+    if not m:
+        return False
+    if not silent:
+        state.push("hardbreak", "br", 0)
+    state.pos = m.end()
+    return True
+
+
 # js-default: 원문 HTML 비활성화(escape), javascript:/vbscript: 등 위험한 링크 차단
 _md = MarkdownIt("js-default", {"highlight": _highlight})
 _md.use(dollarmath_plugin, allow_labels=False, allow_digits=False)
+_md.inline.ruler.before("html_inline", "br", _br_rule)
 _md.block.ruler.before("fence", "aside", _aside_rule, {"alt": ["paragraph", "reference", "blockquote", "list"]})
 
 

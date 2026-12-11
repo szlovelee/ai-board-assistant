@@ -7,7 +7,7 @@ const { CSS_VARS, all, byName, tick, ok, setup } = require("./helpers/fake-dom.c
 const ID = "a".repeat(24);
 const post = (extra = {}) => ({
   id: ID, title: "T", author: "unknown", tags: [], created_at: "2026-12-11T00:00:00.000Z", updated_at: null,
-  body: "b", body_html: "<p>b</p>", comments: [{ author: "unknown", body: "기록", created_at: "2026-12-11T00:00:00.000Z" }],
+  body: "b", body_html: "<p>b</p>", comments: [{ author: "unknown", body: "기록", body_html: "<p>기록</p>\n", created_at: "2026-12-11T00:00:00.000Z" }],
   ...extra,
 });
 // 화면에 보이는 글자(텍스트, 레이블, 버튼, placeholder, title 속성)를 모두 모은다.

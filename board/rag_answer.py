@@ -13,6 +13,12 @@ INSTRUCTION = (
     "아래 context(게시판 글 조각)에 있는 내용만 근거로 삼는다. "
     "context 밖의 내용은 지어내지 말고, context만으로 답할 수 없으면 모른다고 답한다."
 )
+GENERAL_INSTRUCTION = (
+    "너는 학습 보조자다. 질문에 한국어로 일반적인 개념 설명을 간결하게 제공하라. "
+    "이 설명은 게시판 노트로 검증된 근거가 아니며, 노트의 내용이나 출처를 알고 있는 것처럼 말하지 마라. "
+    "확실하지 않은 내용은 불확실하다고 밝히고, 사실을 지어내지 마라. "
+    "답변은 4000자 이하로 작성하라."
+)
 
 
 class RagUnavailable(Exception):
@@ -62,6 +68,18 @@ class RagAnswerer:
         if not answer:
             raise RagUnavailable("LLM이 빈 답변을 돌려줬다")
         return _result(answer, True, sources)
+
+    def ask_with_general(self, question):
+        """근거 답변과 일반 설명을 별도 필드로 보낸다. 일반 설명은 검색 근거로 취급하지 않는다."""
+        result = self.ask(question)
+        try:
+            general = self._chat.generate(GENERAL_INSTRUCTION, f"질문: {question}").strip()
+        except Exception:
+            # 일반 설명의 장애가 이미 생성한 RAG 답변을 가리지 않게 한다.
+            return {**result, "general_answer": "", "general_answer_html": "", "general_error": "일반 설명을 만들지 못했습니다."}
+        if not general:
+            return {**result, "general_answer": "", "general_answer_html": "", "general_error": "일반 설명을 만들지 못했습니다."}
+        return {**result, "general_answer": general, "general_answer_html": render_markdown(general)}
 
 
 def _result(answer, grounded, sources):

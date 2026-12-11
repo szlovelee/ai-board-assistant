@@ -21,7 +21,7 @@ test("AI 요청은 현재 초안을 보내고, 제안은 확인 전에는 입력
   const title = byName(env.root, "title"), body = byName(env.root, "body");
   const done = button(env.root, "AI 제안 받기").listeners.click();
   assert.equal(env.pending[1].url, "/api/editor/suggest");
-  assert.deepEqual(JSON.parse(env.pending[1].opts.body), { title: "원제", body: "기존 본문" });
+  assert.deepEqual(JSON.parse(env.pending[1].opts.body), { title: "원제", body: "기존 본문", post_id: "a".repeat(24) });
   env.pending[1].resolve(ok(suggestion));
   await done;
   assert.equal(title.value, "원제");
@@ -94,4 +94,13 @@ test("AI 실패와 요청 중 초안 변경은 기존 작성 내용을 보존한
   await second;
   assert.equal(byClass(env.root, "editor-suggestions")[0].children.length, 0);
   assert.equal(byName(env.root, "body").value, "바뀐 본문");
+});
+
+test("수정 추천은 기존 note 참고 수를 알리되 본문을 자동 변경하지 않는다", async () => {
+  const env = await page("#/posts/" + "a".repeat(24) + "/edit");
+  const done = button(env.root, "AI 제안 받기").listeners.click();
+  env.pending[1].resolve(ok({ ...suggestion, comment_count: 2 }));
+  await done;
+  assert.match(byClass(env.root, "editor-suggestions")[0].textContent, /note 2개를 참고/);
+  assert.equal(byName(env.root, "body").value, "기존 본문");
 });

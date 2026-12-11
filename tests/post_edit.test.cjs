@@ -219,7 +219,7 @@ test("같은 상세에 있으면 note 저장 후 다시 불러와 갱신한다",
   env.pending[1].resolve(ok({}, 201));
   await tick();
   assert.equal(env.pending[2].url, `/api/posts/${ID}`);
-  env.pending[2].resolve(ok(post({ comments: [{ author: "a", body: "c", created_at: "2026-12-11T00:00:00.000Z" }] })));
+  env.pending[2].resolve(ok(post({ comments: [{ author: "a", body: "c", body_html: "<p>c</p>\n", created_at: "2026-12-11T00:00:00.000Z" }] })));
   await done;
   assert.ok(all(env.root, (n) => n.tag === "h2" && n.textContent === "note 1개").length === 1);
 });
@@ -232,9 +232,174 @@ test("같은 상세에서 note 재조회 중 삭제가 끝나도 홈으로 이�
   assert.equal(env.pending[2].url, `/api/posts/${ID}`);
   const removed = button(env.root, "삭제").listeners.click(); // 아직 보이는 이전 상세의 삭제
   assert.equal(env.pending[3].opts.method, "DELETE");
-  env.pending[2].resolve(ok(post({ comments: [{ author: "a", body: "c", created_at: "2026-12-11T00:00:00.000Z" }] })));
+  env.pending[2].resolve(ok(post({ comments: [{ author: "a", body: "c", body_html: "<p>c</p>\n", created_at: "2026-12-11T00:00:00.000Z" }] })));
   await comment;
   env.pending[3].resolve({ ok: true, status: 204, json: async () => null });
   await removed;
   assert.equal(env.location.hash, "#/");
+});
+
+// --- note 수정·삭제 ---
+
+const NID = "c".repeat(24);
+const note = (extra = {}) => ({ id: NID, author: "AI", body: "Q: 질문\n\nA : 설명", body_html: "<p>Q: 질문</p>\n<p>A : 설명</p>\n",
+  created_at: "2026-12-11T00:00:00.000Z", updated_at: null, ...extra });
+const noteBox = (root) => byClass(root, "note")[0];
+
+test("각 note에 수정·삭제가 있고, 수정된 note는 수정 시각을 보여 준다", async () => {
+  const { root } = await detail({}, post({ comments: [note({ updated_at: "2026-12-12T00:00:00.000Z" }), note({ id: null, body: "옛 note", body_html: "<p>옛 note</p>\n" })] }));
+  const [edited, legacy] = byClass(root, "note");
+  assert.ok(button(edited, "수정") && button(edited, "삭제"));
+  assert.match(texts(edited), /AI · .* · 수정 /);
+  assert.equal(button(legacy, "수정"), undefined, "ID가 없는 기존 note는 마이그레이션 전까지 수정할 수 없다");
+  assert.doesNotMatch(texts(legacy), /· 수정 /);
+});
+
+test("note 수정은 원문을 채운 입력에서 PUT으로 저장하고 상세를 다시 불러온다", async () => {
+  const env = await detail({}, post({ comments: [note()] }));
+  button(noteBox(env.root), "수정").listeners.click();
+  const form = all(noteBox(env.root), (n) => n.tag === "form")[0];
+  const input = byName(form, "body");
+  assert.equal(input.value, "Q: 질문\n\nA : 설명"); // 입력란에는 원문
+  assert.equal(input.maxLength, 5000);
+  assert.ok(all(form, (n) => n.tag === "label" && n.htmlFor === input.id)[0]);
+  input.value = "고친 설명";
+  const done = form.listeners.submit({ preventDefault() {} });
+  await form.listeners.submit({ preventDefault() {} }); // 저장 중 다시 제출해도 요청은 하나다
+  assert.equal(env.pending.length, 2);
+  assert.equal(env.pending[1].url, `/api/posts/${ID}/comments/${NID}`);
+  assert.equal(env.pending[1].opts.method, "PUT");
+  assert.deepEqual(JSON.parse(env.pending[1].opts.body), { body: "고친 설명" });
+  const fixed = note({ body: "고친 설명", body_html: "<p>고친 설명</p>\n", updated_at: "2026-12-12T00:00:00.000Z" });
+  env.pending[1].resolve(ok(fixed));
+  await tick();
+  assert.equal(env.pending[2].url, `/api/posts/${ID}`);
+  env.pending[2].resolve(ok(post({ comments: [fixed] })));
+  await done;
+  assert.match(texts(noteBox(env.root)), /고친 설명/);
+  assert.match(texts(noteBox(env.root)), /· 수정 /);
+});
+
+test("note 수정을 취소하면 요청 없이 원래 내용으로 돌아간다", async () => {
+  const env = await detail({}, post({ comments: [note()] }));
+  button(noteBox(env.root), "수정").listeners.click();
+  byName(noteBox(env.root), "body").value = "버릴 내용";
+  button(noteBox(env.root), "취소").listeners.click();
+  assert.equal(env.pending.length, 1);
+  assert.equal(all(noteBox(env.root), (n) => n.tag === "form").length, 0);
+  assert.deepEqual(byClass(noteBox(env.root), "markdown").map((n) => n._text), [note().body_html]);
+});
+
+test("note 수정 실패는 오류를 보이고 입력을 유지한다", async () => {
+  const env = await detail({}, post({ comments: [note()] }));
+  button(noteBox(env.root), "수정").listeners.click();
+  const form = all(noteBox(env.root), (n) => n.tag === "form")[0];
+  byName(form, "body").value = "고친 설명";
+  const done = form.listeners.submit({ preventDefault() {} });
+  env.pending[1].resolve(ok({ error: { message: "note를 찾을 수 없습니다." } }, 404));
+  await done;
+  assert.match(texts(form), /note를 찾을 수 없습니다/);
+  assert.equal(byName(form, "body").value, "고친 설명");
+  assert.equal(env.pending.length, 2);
+});
+
+test("note 수정이 끝나기 전에 화면을 떠나면 상세를 다시 불러오지 않는다", async () => {
+  const env = await detail({}, post({ comments: [note()] }));
+  button(noteBox(env.root), "수정").listeners.click();
+  const done = all(noteBox(env.root), (n) => n.tag === "form")[0].listeners.submit({ preventDefault() {} });
+  env.location.hash = "#/new";
+  await env.module("main.js").route();
+  env.pending[1].resolve(ok(note()));
+  await tick(); await tick();
+  void done;
+  assert.equal(env.pending.length, 2);
+  assert.equal(env.root.children[0].textContent, "글 작성");
+});
+
+test("note 삭제 확인을 취소하면 요청을 보내지 않는다", async () => {
+  const env = await detail({ confirm: () => false }, post({ comments: [note()] }));
+  button(noteBox(env.root), "삭제").listeners.click();
+  await tick();
+  assert.match(env.confirms[0], /note를 삭제할까요\?/);
+  assert.equal(env.pending.length, 1);
+});
+
+test("note 삭제를 확인하면 DELETE 후 상세를 다시 불러온다", async () => {
+  const env = await detail({}, post({ comments: [note()] }));
+  const done = button(noteBox(env.root), "삭제").listeners.click();
+  assert.equal(env.pending[1].url, `/api/posts/${ID}/comments/${NID}`);
+  assert.equal(env.pending[1].opts.method, "DELETE");
+  env.pending[1].resolve({ ok: true, status: 204, json: async () => { throw new SyntaxError("no body"); } });
+  await tick();
+  assert.equal(env.pending[2].url, `/api/posts/${ID}`);
+  env.pending[2].resolve(ok(post()));
+  await done;
+  assert.ok(all(env.root, (n) => n.tag === "h2" && n.textContent === "note 0개")[0]);
+});
+
+test("note 삭제 실패는 오류를 보이고 다시 누를 수 있다", async () => {
+  const env = await detail({}, post({ comments: [note()] }));
+  const remove = button(noteBox(env.root), "삭제");
+  const done = remove.listeners.click();
+  assert.equal(remove.disabled, true);
+  env.pending[1].resolve(ok({ error: { message: "note를 찾을 수 없습니다." } }, 404));
+  await done;
+  assert.match(texts(noteBox(env.root)), /note를 찾을 수 없습니다/);
+  assert.equal(remove.disabled, false);
+});
+
+test("note 삭제가 끝나기 전에 화면을 떠나면 상세를 다시 불러오지 않는다", async () => {
+  const env = await detail({}, post({ comments: [note()] }));
+  const done = button(noteBox(env.root), "삭제").listeners.click();
+  env.location.hash = "#/new";
+  await env.module("main.js").route();
+  env.pending[1].resolve({ ok: true, status: 204, json: async () => null });
+  await tick(); await tick();
+  void done;
+  assert.equal(env.pending.length, 2);
+  assert.equal(env.root.children[0].textContent, "글 작성");
+});
+
+// --- note Markdown: 글 본문과 같은 서버 HTML·수식·Mermaid ---
+
+const MERMAID_HTML = (src) => `<pre><code class="language-mermaid">${src}</code></pre>`;
+const fakeMermaid = (calls) => ({ initialize() {}, render: async (id, source) => { calls.push([id, source]); return { svg: "<svg></svg>" }; } });
+
+test("note는 원문 대신 서버가 렌더링한 body_html을 글 본문과 같은 markdown 블록으로 보인다", async () => {
+  const env = await detail({}, post({ comments: [note({ body: "**굵게**", body_html: "<p><strong>굵게</strong></p>\n" })] }));
+  const box = noteBox(env.root);
+  assert.deepEqual(byClass(box, "markdown").map((n) => n._text), ["<p><strong>굵게</strong></p>\n"]);
+  assert.equal(all(box, (n) => n._text === "**굵게**").length, 0, "원문을 글자로 찍지 않는다");
+  button(box, "수정").listeners.click();
+  assert.equal(byName(box, "body").value, "**굵게**");
+});
+
+test("note의 수식과 Mermaid도 글 본문과 함께 그리고 도표 ID가 겹치지 않는다", async () => {
+  const calls = [], math = [];
+  const env = await setup(`#/posts/${ID}`, { mermaid: fakeMermaid(calls), katex: { render: (src) => math.push(src) } });
+  env.pending[0].resolve(ok(post({ body_html: MERMAID_HTML("flowchart LR\nA-->B"), comments: [
+    note({ body_html: MERMAID_HTML("flowchart LR\nC-->D") }),
+    note({ id: "d".repeat(24), body_html: '<span class="math inline">x^2</span>' })] })));
+  for (let i = 0; i < 6; i++) await tick();
+  assert.deepEqual(calls.map(([, src]) => src), ["flowchart LR\nA-->B", "flowchart LR\nC-->D"]);
+  assert.equal(new Set(calls.map(([id]) => id)).size, 2);
+  assert.equal(all(noteBox(env.root), (n) => n.tag === "img" && n.className === "mermaid-diagram").length, 1);
+  assert.deepEqual(math, ["x^2"]);
+});
+
+test("note를 수정한 뒤 다시 그린 상세에서도 note 도표를 그린다", async () => {
+  const calls = [];
+  const env = await setup(`#/posts/${ID}`, { mermaid: fakeMermaid(calls) });
+  env.pending[0].resolve(ok(post({ comments: [note()] })));
+  await tick(); await tick();
+  button(noteBox(env.root), "수정").listeners.click();
+  const form = all(noteBox(env.root), (n) => n.tag === "form")[0];
+  byName(form, "body").value = "```mermaid\nflowchart LR\nE-->F\n```";
+  const done = form.listeners.submit({ preventDefault() {} });
+  env.pending[1].resolve(ok(note()));
+  await tick();
+  env.pending[2].resolve(ok(post({ comments: [note({ body_html: MERMAID_HTML("flowchart LR\nE-->F") })] })));
+  await done;
+  assert.deepEqual(calls.map(([, src]) => src), ["flowchart LR\nE-->F"]);
+  assert.equal(all(noteBox(env.root), (n) => n.tag === "img").length, 1);
 });

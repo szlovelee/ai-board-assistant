@@ -20,7 +20,7 @@ def ask():
     if answerer is None:
         abort(503, description=NOT_CONFIGURED)
     try:
-        return jsonify(answerer.ask(question))
+        return jsonify(answerer.ask_with_general(question))
     except RagUnavailable:
         current_app.logger.exception("RAG 답변 실패")
         abort(503, description=UNAVAILABLE)

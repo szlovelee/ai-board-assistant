@@ -47,8 +47,8 @@
   --surface-dusk-violet-surface: #343755;
   --surface-frosted-glass: #ffffff1a;
   --surface-overlay: #00000080;
-  --surface-header-top: #000000CC;
-  --surface-header-mid: #00000066;
+  --surface-header-top: #000000FF;
+  --surface-header-mid: #000000B2;
   --surface-input-fade: linear-gradient(180deg, #FFFFFF10 0%, #FFFFFF00 100%);
   --surface-row-hover: #FFFFFF0D;
   --surface-ai-panel: linear-gradient(180deg, transparent 0%, #FFFFFF0A 26%, #1A274077 100%);
@@ -194,7 +194,7 @@ main[data-view="detail"] .notice p { margin: 6px 0 0; color: var(--muted); }
 .markdown .mermaid-scale { min-width: 3rem; color: var(--muted); font: 400 12px/1.5 var(--font-ui); }
 .markdown .mermaid details { text-align: left; font-size: 13px; }
 .mermaid-error { margin: 18px 0; }
-.note { border-top: 1px solid var(--border); padding: 12px 0; white-space: pre-wrap; }
+.note { border-top: 1px solid var(--border); padding: 12px 0; }
 form label { display: block; margin-top: 18px; font: 500 14px/1.5 var(--font-ui); }
 input, textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--input-border); border-radius: 5px; background: var(--input-bg); color: var(--input-text); font: 200 13px/1.5 var(--font-prose); }
 input:not([type="file"]), textarea { background: var(--surface-input-fade); transition: border-color .25s ease; }
@@ -258,12 +258,27 @@ header nav a:focus-visible { outline: none; }
 .post-actions a:hover, .post-actions button.danger:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .post-actions button.danger:disabled { color: var(--disabled-text); }
 .post-actions .error { flex-basis: 100%; margin: 0; text-align: right; }
+.note-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.note-actions { flex-wrap: nowrap; }
+.note-actions button:not(.danger) { color: var(--muted); }
+.note-actions button:not(.danger):hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.note-actions button:disabled { color: var(--disabled-text); text-decoration: none; }
+.note > .error:empty { display: none; }
+.note-edit-actions { display: flex; justify-content: flex-end; gap: 12px; }
+main[data-view="detail"] .notes .note-edit-actions button { margin: 16px 0 0; }
 .assistant-intro { margin: 0 0 28px; }
 .assistant-result { margin-top: 36px; }
 .assistant-label { margin: 0 0 6px; color: var(--muted); font: 500 12px/1.5 var(--font-ui); }
-.assistant-answer .markdown > :first-child, .assistant-ungrounded .markdown > :first-child { margin-top: 0; }
-.assistant-answer .markdown > :last-child, .assistant-ungrounded .markdown > :last-child { margin-bottom: 0; }
+.assistant-answer .markdown > :first-child, .assistant-ungrounded .markdown > :first-child, .assistant-general .markdown > :first-child { margin-top: 0; }
+.assistant-answer .markdown > :last-child, .assistant-ungrounded .markdown > :last-child, .assistant-general .markdown > :last-child { margin-bottom: 0; }
 .assistant-ungrounded { padding: 16px 18px; border: 1px dashed var(--color-fog); border-radius: var(--radius-xl); color: var(--muted); }
+.assistant-general { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--color-ash-border); }
+.assistant-save-note { margin-top: 8px; border: 0; background: transparent; color: var(--color-node-left); font: 500 12px/1.5 var(--font-ui); cursor: pointer; }
+.assistant-save-note:hover, .assistant-save-note:focus-visible { color: var(--text); text-shadow: 0 0 10px var(--color-menu-hover-glow); }
+.assistant-save-note:disabled { color: var(--muted); cursor: default; }
+.assistant-save-targets { list-style: none; margin: 8px 0 0; padding: 0; }
+.assistant-save-action { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.assistant-save-action .meta { margin: 0; }
 .assistant-result h2 { margin: 28px 0 6px; padding-top: 24px; border-top: 1px solid var(--color-ash-border); font-size: 14px; }
 .assistant-sources { list-style: none; margin: 0; padding: 0; }
 .assistant-sources a { display: block; padding: 12px 18px; border-radius: var(--radius-md); color: var(--text); font: 500 14px/1.5 var(--font-ui); text-decoration: none; transition: background-color .25s ease; }

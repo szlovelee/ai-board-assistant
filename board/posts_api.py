@@ -1,11 +1,13 @@
 """게시글 HTTP API: 요청 JSON을 받아 검증·저장소에 넘기고 상태 코드와 JSON으로 답한다."""
 from flask import Blueprint, abort, current_app, jsonify, request
 
-from .posts_validation import ValidationError, validate_comment, validate_post, validate_post_update
+from .posts_validation import (ValidationError, validate_comment, validate_comment_update, validate_post,
+                               validate_post_update)
 
 bp = Blueprint("posts", __name__, url_prefix="/api/posts")
 
 NOT_FOUND = "게시글을 찾을 수 없습니다."
+NOTE_NOT_FOUND = "note를 찾을 수 없습니다."
 
 
 def _store():
@@ -75,3 +77,25 @@ def add_comment(post_id):
     comment = _found(_store().add_comment(post_id, fields))
     _sync_rag(post_id)
     return jsonify(comment), 201
+
+
+def _comment_found(post_id, result):
+    if not result:
+        abort(404, description=NOTE_NOT_FOUND if _store().get(post_id) else NOT_FOUND)
+    return result
+
+
+@bp.put("/<post_id>/comments/<comment_id>")
+def update_comment(post_id, comment_id):
+    # 작성자는 바꾸지 않는다: AI note는 사람이 고쳐도 AI로 남아 RAG 근거에서 계속 빠진다.
+    fields = _validated(validate_comment_update)
+    comment = _comment_found(post_id, _store().update_comment(post_id, comment_id, fields))
+    _sync_rag(post_id)
+    return jsonify(comment)
+
+
+@bp.delete("/<post_id>/comments/<comment_id>")
+def delete_comment(post_id, comment_id):
+    _comment_found(post_id, _store().delete_comment(post_id, comment_id))
+    _sync_rag(post_id)
+    return "", 204

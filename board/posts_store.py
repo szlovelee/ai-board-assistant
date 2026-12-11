@@ -26,7 +26,10 @@ def _object_id(post_id):
 
 
 def _comment_out(c):
-    return {"author": c["author"], "body": c["body"], "created_at": _iso(c["created_at"])}
+    # ID가 없는 기존 note는 flask note-ids로 ID를 붙이기 전까지 id가 null이다.
+    return {"id": c.get("id"), "author": c["author"], "body": c["body"], "body_html": render_markdown(c["body"]),
+            "created_at": _iso(c["created_at"]),
+            "updated_at": _iso(c["updated_at"]) if c.get("updated_at") else None}
 
 
 def _summary_out(doc):
@@ -93,7 +96,37 @@ class PostStore:
 
     def add_comment(self, post_id, fields):
         oid = _object_id(post_id)
-        comment = {**fields, "created_at": _now()}
+        comment = {"id": str(ObjectId()), **fields, "created_at": _now()}
         if not oid or self._collection.update_one({"_id": oid}, {"$push": {"comments": comment}}).matched_count == 0:
             return None
         return _comment_out(comment)
+
+    def update_comment(self, post_id, comment_id, fields):
+        """note 내용만 바꾸고 수정 시각을 남긴다. 작성자·작성 시각·ID는 그대로 둔다."""
+        oid = _object_id(post_id)
+        doc = oid and self._collection.find_one_and_update(
+            {"_id": oid, "comments.id": comment_id},
+            {"$set": {f"comments.$.{k}": v for k, v in {**fields, "updated_at": _now()}.items()}},
+            projection={"comments": {"$elemMatch": {"id": comment_id}}}, return_document=ReturnDocument.AFTER)
+        return _comment_out(doc["comments"][0]) if doc else None
+
+    def delete_comment(self, post_id, comment_id):
+        oid = _object_id(post_id)
+        return bool(oid) and self._collection.update_one(
+            {"_id": oid, "comments.id": comment_id}, {"$pull": {"comments": {"id": comment_id}}}).modified_count == 1
+
+    def add_missing_comment_ids(self):
+        """ID 없는 기존 note에 ID를 붙인다. 이미 ID가 있는 note와 다른 필드는 건드리지 않으므로 다시 실행해도 결과가 같다.
+
+        읽은 뒤 note 배열이 바뀐 글은 덮어쓰지 않고 건너뛴다(다시 실행하면 처리된다). (글 수, note 수, 건너뛴 글 수)를 돌려준다.
+        """
+        posts = notes = skipped = 0
+        for doc in self._collection.find({"comments": {"$elemMatch": {"id": {"$exists": False}}}}, {"comments": 1}):
+            added = sum("id" not in c for c in doc["comments"])
+            comments = [c if "id" in c else {"id": str(ObjectId()), **c} for c in doc["comments"]]
+            if self._collection.update_one({"_id": doc["_id"], "comments": doc["comments"]},
+                                           {"$set": {"comments": comments}}).modified_count:
+                posts, notes = posts + 1, notes + added
+            else:
+                skipped += 1
+        return posts, notes, skipped

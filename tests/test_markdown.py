@@ -1,3 +1,5 @@
+import pytest
+
 from board.rendering import render_markdown
 
 
@@ -141,3 +143,38 @@ def test_mermaid_fence_is_not_highlighted():
 def test_hostile_info_string_does_not_break_out_of_class_attribute():
     html = render_markdown('```python" onmouseover="alert(1)\nx = 1\n```')
     assert "onmouseover=\"" not in html and "<span" not in html
+
+
+# --- <br>: 속성 없는 <br>, <br/>, <br /> 세 형태만 줄바꿈으로 허용(대소문자 무관) ---
+
+@pytest.mark.parametrize("tag", ["<br>", "<br/>", "<br />", "<BR>", "<Br />"])
+def test_plain_br_tag_becomes_line_break(tag):
+    assert render_markdown(f"첫 줄{tag}둘째 줄") == "<p>첫 줄<br>\n둘째 줄</p>\n"
+
+
+def test_br_works_in_lists_tables_and_aside():
+    assert "<li>a<br>\nb</li>" in render_markdown("- a<br>b")
+    assert "<td>a<br>\nb</td>" in render_markdown("| h |\n|---|\n| a<br>b |")
+    assert "<p>a<br>\nb</p>" in render_markdown("<aside>\na<br>b\n</aside>")
+
+
+@pytest.mark.parametrize("src", [
+    '<br onclick="alert(1)">', "<br class=x>", "<br  />", "<br/ >", "</br>", "<brx>", "<br\n>",
+    "<script>alert(1)</script>", '<img src=x onerror="alert(1)">', "<p>x</p>", "<b>x</b>",
+])
+def test_other_html_and_br_with_attributes_stay_escaped(src):
+    html = render_markdown(f"앞 {src} 뒤")
+    for tag in ("<br", "</br", "<script", "<img", "<p>x", "<b>"):
+        assert tag not in html, html
+    assert "&lt;" in html
+
+
+def test_br_inside_code_math_and_escape_stays_text():
+    html = render_markdown("`a<br>b`\n\n```\nx<br>y\n```\n\n    i<br>j\n\n$a<br>b$\n\n\\<br>")
+    assert "<br" not in html
+    assert html.count("&lt;br&gt;") == 5
+
+
+def test_br_does_not_enable_raw_html_setting():
+    from board.rendering import _md
+    assert _md.options["html"] is False

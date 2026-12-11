@@ -42,6 +42,15 @@ def test_t02_comments_keep_author_and_body_linked_to_post():
     assert comments[0]["post_id"] == "p1"
 
 
+def test_ai_authored_comment_is_not_reindexed_as_rag_evidence():
+    post = sample_post(comments=[{"author": "student02", "body": "사람이 확인한 내용"},
+                                 {"author": "AI", "body": "검증 전 일반 설명"}])
+    docs = post_to_documents(post)
+    assert any("사람이 확인한 내용" in d["text"] for d in docs)
+    assert all("검증 전 일반 설명" not in d["text"] for d in docs)
+    assert fingerprint(post) == fingerprint(sample_post(comments=[{"author": "student02", "body": "사람이 확인한 내용"}]))
+
+
 def test_t03_every_document_carries_post_id_and_title():
     docs = post_to_documents(sample_post(comments=[{"author": "a", "body": "x"}, {"author": "b", "body": "y"}]))
     assert len(docs) == 3
@@ -368,6 +377,28 @@ def test_t18_create_update_comment_delete_keep_chroma_in_sync(rag_app):
 
 
 @needs_mongo
+def test_note_update_and_delete_keep_chroma_in_sync_and_ai_note_stays_excluded(rag_app):
+    client = rag_app.test_client()
+    post_id = client.post("/api/posts", json={"title": "TCP", "body": "본문"}).get_json()["id"]
+    human = client.post(f"/api/posts/{post_id}/comments", json={"body": "처음 기록"}).get_json()
+    ai = client.post(f"/api/posts/{post_id}/comments", json={"author": "AI", "body": "AI 설명"}).get_json()
+    docs = lambda: [doc for _, doc, _ in stored(app_index(rag_app), post_id)]
+
+    assert client.put(f"/api/posts/{post_id}/comments/{human['id']}", json={"body": "고친 기록"}).status_code == 200
+    assert_matches_current_post(rag_app, post_id)
+    assert any("고친 기록" in d for d in docs()) and all("처음 기록" not in d for d in docs())
+
+    # 사람이 AI note를 고쳐도 작성자는 AI로 남고 검색 근거에 들어가지 않는다
+    assert client.put(f"/api/posts/{post_id}/comments/{ai['id']}", json={"body": "사람이 고친 AI 설명"}).get_json()["author"] == "AI"
+    assert_matches_current_post(rag_app, post_id)
+    assert all("AI 설명" not in d for d in docs())
+
+    assert client.delete(f"/api/posts/{post_id}/comments/{human['id']}").status_code == 204
+    assert_matches_current_post(rag_app, post_id)
+    assert all("고친 기록" not in d for d in docs())
+
+
+@needs_mongo
 def test_t19_embedding_failure_keeps_api_success_logs_and_reindex_repairs(rag_app, embed, caplog):
     client = rag_app.test_client()
     post_id = client.post("/api/posts", json={"title": "B+ 트리", "body": "# 노드\n\n분기"}).get_json()["id"]
@@ -503,13 +534,45 @@ def test_t25_ask_returns_answer_sources_and_grounded_json(tmp_path, embed, chat)
     res = app.test_client().post("/api/rag/ask", json={"question": question})
     assert res.status_code == 200
     assert res.get_json() == {"answer": "SYN, SYN-ACK, ACK 순서다.", "answer_html": "<p>SYN, SYN-ACK, ACK 순서다.</p>\n",
-                              "grounded": True, "sources": [{"id": "p1", "title": "TCP 정리"}]}
+                              "grounded": True, "sources": [{"id": "p1", "title": "TCP 정리"}],
+                              "general_answer": "SYN, SYN-ACK, ACK 순서다.",
+                              "general_answer_html": "<p>SYN, SYN-ACK, ACK 순서다.</p>\n"}
     # 기준 점수는 설정값이다: 아주 높이면 같은 저장소에서 근거 부족(200)이 된다.
     strict, _ = ask_app(tmp_path / "strict", embed, FakeChat(), RAG_MIN_SCORE=0.9999)
     res = strict.test_client().post("/api/rag/ask", json={"question": "관계없는 질문"})
     assert res.status_code == 200
     body = res.get_json()
     assert body["grounded"] is False and body["sources"] == [] and body["answer"]
+    assert body["general_answer"]
+
+
+def test_general_supplement_is_separate_from_rag_context_and_runs_without_hits():
+    chat = FakeChat("일반 설명")
+    answerer = RagAnswerer(FakeSearch([]), chat, min_score=0.64)
+    result = answerer.ask_with_general("TCP란?")
+    assert result["grounded"] is False and result["sources"] == []
+    assert result["general_answer"] == "일반 설명"
+    assert len(chat.calls) == 1
+    instruction, prompt = chat.calls[0]
+    assert "검증" in instruction and "게시판" in instruction
+    assert "context:" not in prompt and "TCP란?" in prompt
+
+
+def test_general_failure_keeps_grounded_answer():
+    class ChatWithGeneralFailure:
+        def __init__(self):
+            self.calls = 0
+
+        def generate(self, instruction, prompt):
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("일반 설명 장애")
+            return "노트 근거 답변"
+
+    result = RagAnswerer(FakeSearch([hit("p1", "TCP", 0.8)]), ChatWithGeneralFailure(), min_score=0.64).ask_with_general("TCP?")
+    assert result["answer"] == "노트 근거 답변"
+    assert result["grounded"] is True and result["sources"] == [{"id": "p1", "title": "TCP"}]
+    assert result["general_answer"] == "" and result["general_error"]
 
 
 @pytest.mark.parametrize("payload", [None, {}, {"question": ""}, {"question": "   "}, {"question": 3},

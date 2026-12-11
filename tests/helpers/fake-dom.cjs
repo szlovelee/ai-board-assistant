@@ -41,6 +41,11 @@ class Element {
   set innerHTML(html) {
     // 서버가 렌더링한 Markdown 결과의 mermaid 코드블록 모양만 흉내 낸다.
     this.children = [];
+    const math = String(html).match(/^<span class="math (inline|block)">([^<]*)<\/span>$/); // 수식 요소 하나
+    if (math) {
+      this.append(Object.assign(new Element(math[1] === "block" ? "div" : "span"), { className: `math ${math[1]}`, textContent: math[2] }));
+      return;
+    }
     const m = html.match(/^<pre><code class="language-mermaid">([\s\S]*)<\/code><\/pre>$/);
     if (!m) { this._text = html; return; }
     const pre = new Element("pre");

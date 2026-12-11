@@ -90,3 +90,11 @@ def test_home_title_uses_local_bodoni_moda_sc():
     assert re.search(r"@font-face\s*{[^}]*font-family:\s*'Bodoni Moda SC'[^}]*/static/fonts/BodoniModaSC-Latin\.woff2", CSS)
     assert root_vars()["--font-display"].startswith("'Bodoni Moda SC'")
     assert re.search(r"\.home-title\s*{[^}]*font-family:\s*var\(--font-display\)", CSS)
+
+
+def test_header_gradient_is_opaque_at_top_and_transparent_at_bottom():
+    vars_ = root_vars()
+    assert vars_["--surface-header-top"] == "#000000FF"  # 상단 투명도 0
+    assert vars_["--surface-header-mid"] == "#000000B2"
+    assert re.search(r"header\s*{[^}]*background:\s*linear-gradient\(180deg, var\(--surface-header-top\) 0%, "
+                     r"var\(--surface-header-mid\) 52%, transparent 100%\)", CSS)

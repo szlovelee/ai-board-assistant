@@ -7,6 +7,7 @@ LIMITS = {"title": 200, "body": 50000, "author": 50, "tag": 30, "tags": 3, "comm
 
 POST_FIELDS = {"title", "body", "author", "tags"}
 COMMENT_FIELDS = {"author", "body"}
+COMMENT_UPDATE_FIELDS = {"body"}
 QUESTION_FIELDS = {"question"}
 
 
@@ -88,6 +89,12 @@ def validate_comment(data):
         "author": _author(data) or DEFAULT_AUTHOR,
         "body": _text(data, "body", LIMITS["comment"], "note").strip(),
     }
+
+
+def validate_comment_update(data):
+    """note 수정은 내용만 바꾼다. 작성자는 바꿀 수 없으므로 author 필드도 거부한다."""
+    data = _object(data, COMMENT_UPDATE_FIELDS)
+    return {"body": _text(data, "body", LIMITS["comment"], "note").strip()}
 
 
 def validate_question(data):

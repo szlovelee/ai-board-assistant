@@ -16,6 +16,8 @@ def post_to_documents(post):
     docs = [{**source, "kind": "body", "tags": tags, "content": post["body"],
              "text": _head(post["title"], tags=tags) + post["body"]}]
     for c in post.get("comments", []):
+        if c["author"] == "AI":
+            continue  # 일반 설명을 다시 RAG 근거로 쓰지 않는다.
         docs.append({**source, "kind": "comment", "author": c["author"], "content": c["body"],
                      "text": _head(post["title"], author=c["author"]) + c["body"]})
     return docs
@@ -40,7 +42,7 @@ def post_to_chunks(post):
 def fingerprint(post):
     """색인한 내용의 지문. 댓글 추가는 updated_at을 바꾸지 않으므로 시각 대신 내용으로 비교한다."""
     data = [post["title"], post["body"], list(post.get("tags", [])),
-            [[c["author"], c["body"]] for c in post.get("comments", [])]]
+            [[c["author"], c["body"]] for c in post.get("comments", []) if c["author"] != "AI"]]
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
 
 

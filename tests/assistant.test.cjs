@@ -25,9 +25,10 @@ async function ask(env, question) {
 }
 
 const grounded = { answer: "`SYN` → **SYN-ACK** → ACK", answer_html: "<p><code>SYN</code> → <strong>SYN-ACK</strong> → ACK</p>\n",
-  grounded: true, sources: [{ id: ID, title: "TCP" }] };
+  grounded: true, sources: [{ id: ID, title: "TCP" }], general_answer: "일반 설명", general_answer_html: "<p>일반 설명</p>\n" };
 const ungrounded = { answer: "게시판 글에서 이 질문에 답할 근거를 찾지 못했습니다.",
-  answer_html: "<p>게시판 글에서 이 질문에 답할 근거를 찾지 못했습니다.</p>\n", grounded: false, sources: [] };
+  answer_html: "<p>게시판 글에서 이 질문에 답할 근거를 찾지 못했습니다.</p>\n", grounded: false, sources: [],
+  general_answer: "일반 설명", general_answer_html: "<p>일반 설명</p>\n" };
 // 서버가 render_markdown으로 만든 HTML이 markdown 블록에 그대로 들어갔는가(가짜 DOM은 innerHTML 문자열을 보관한다).
 const markdownHtml = (box) => byClass(box, "markdown").map((n) => n._text);
 
@@ -50,6 +51,8 @@ test("T29 질문을 보내면 답변과 참고 글이 보이고, 참고 글을 �
   assert.equal(link.textContent, "TCP");
   assert.equal(link.href, `#/posts/${ID}`);
   assert.equal(byClass(env.root, "error").length, 0);
+  assert.equal(markdownHtml(byClass(env.root, "assistant-general")[0])[0], grounded.general_answer_html);
+  assert.equal(byClass(env.root, "assistant-general")[0].textContent.includes("노트 근거와 별개"), true);
 
   env.location.hash = link.href;
   env.module("main.js").route(); // 상세 응답을 주지 않으므로 기다리지 않고 요청만 확인한다
@@ -76,6 +79,7 @@ test("T30 근거 부족은 답변·참고 글과 다른 표시로 보인다", as
   assert.deepEqual(markdownHtml(box), [ungrounded.answer_html]);
   assert.equal(byClass(env.root, "assistant-answer").length, 0);
   assert.equal(byClass(env.root, "assistant-sources").length, 0);
+  assert.equal(markdownHtml(byClass(env.root, "assistant-general")[0])[0], ungrounded.general_answer_html);
   assert.equal(byClass(env.root, "error").length, 0);
 });
 
@@ -111,4 +115,64 @@ test("답변이 오기 전에 다른 화면으로 가면 그 화면을 바꾸지
   env.pending[0].resolve(ok(grounded));
   await done;
   assert.equal(texts(env.root), before);
+});
+
+test("글 상세에서 일반 설명을 확인한 뒤 AI 작성자 note로 저장한다", async () => {
+  const env = await setup(`#/posts/${ID}`);
+  const post = { id: ID, title: "TCP", author: "unknown", tags: [], created_at: "2026-12-11T00:00:00.000Z",
+    updated_at: null, body: "본문", body_html: "<p>본문</p>", comments: [] };
+  env.pending[0].resolve(ok(post));
+  await tick(); await tick();
+  const form = all(env.root, n => n.tag === "form" && n.className.includes("assistant-form"))[0];
+  byName(form, "question").value = "TCP란?";
+  const asked = form.listeners.submit(submitEvent);
+  assert.equal(env.pending.length, 2);
+  env.pending[1].resolve(ok(grounded));
+  await asked;
+  assert.equal(env.pending.length, 2);
+  byName(form, "question").value = "아직 보내지 않은 다른 질문"; // 답변을 만든 질문을 써야 한다
+  const save = all(env.root, n => n.tag === "button" && n.textContent === "AI 설명을 note로 저장")[0];
+  assert.ok(save);
+  const saved = save.listeners.click();
+  assert.equal(env.pending[2].url, `/api/posts/${ID}/comments`);
+  assert.deepEqual(JSON.parse(env.pending[2].opts.body), { author: "AI", body: "Q: TCP란?\n\nA : 일반 설명" });
+  env.pending[2].resolve(ok({ author: "AI", body: "일반 설명" }, 201));
+  await tick();
+  env.pending[3].resolve(ok({ ...post, comments: [{ id: "c".repeat(24), author: "AI", body: "Q: TCP란?\n\nA : 일반 설명",
+    body_html: "<p>Q: TCP란?</p>\n<p>A : 일반 설명</p>\n", created_at: post.created_at, updated_at: null }] }));
+  await saved;
+  assert.match(env.root.textContent, /AI[\s\S]*A : 일반 설명/);
+});
+
+test("AI 도우미 화면에서는 참고 글을 골라 AI 설명을 note로 저장한다", async () => {
+  const env = await assistant();
+  const { done } = await ask(env, "  TCP란?  ");
+  env.pending[0].resolve(ok(grounded));
+  await done;
+  byName(env.root, "question").value = "다른 질문";
+  const general = byClass(env.root, "assistant-general")[0];
+  const save = all(general, n => n.tag === "button" && n.textContent === "TCP에 저장")[0];
+  assert.ok(save);
+  assert.equal(env.pending.length, 1);
+  const saving = save.listeners.click();
+  assert.equal(env.pending[1].url, `/api/posts/${ID}/comments`);
+  assert.deepEqual(JSON.parse(env.pending[1].opts.body), { author: "AI", body: "Q: TCP란?\n\nA : 일반 설명" });
+  env.pending[1].resolve(ok({ author: "AI", body: "일반 설명" }, 201));
+  await saving;
+  assert.match(general.textContent, /저장했습니다/);
+});
+
+test("note 길이 제한은 Q/A 형식으로 만든 전체 글자 수에 적용한다", async () => {
+  const question = "TCP란?";
+  const fits = "가".repeat(5000 - "Q: TCP란?\n\nA : ".length);
+  for (const [answer, enabled] of [[fits, true], [fits + "가", false]]) {
+    const env = await assistant();
+    const { done } = await ask(env, question);
+    env.pending[0].resolve(ok({ ...grounded, general_answer: answer }));
+    await done;
+    const save = all(env.root, n => n.tag === "button" && n.textContent === "TCP에 저장")[0];
+    assert.equal(answer.length <= 5000, true); // 설명만으로는 제한 안이다
+    assert.equal(Boolean(save.disabled), !enabled);
+    assert.equal(/5000자/.test(byClass(env.root, "assistant-general")[0].textContent), !enabled);
+  }
 });

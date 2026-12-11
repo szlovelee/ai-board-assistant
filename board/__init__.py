@@ -66,6 +66,14 @@ def create_app(config=None):
             raise click.ClickException("RAG가 꺼져 있다: GEMINI_API_KEY를 설정하라.")
         click.echo(rag.index.reindex(app.extensions["post_store"].list_for_index()))
 
+    @app.cli.command("note-ids")
+    def note_ids():
+        """ID 없는 기존 note에 ID를 붙인다(내용·작성자·작성 시각 유지, 다시 실행해도 같은 결과)."""
+        posts, notes, skipped = app.extensions["post_store"].add_missing_comment_ids()
+        click.echo(f"note ID 추가: 글 {posts}개, note {notes}개")
+        if skipped:
+            raise click.ClickException(f"실행 중 note가 바뀐 글 {skipped}개를 건너뛰었다. 명령을 다시 실행하라.")
+
     app.register_blueprint(posts_bp)
     app.register_blueprint(uploads_bp)
     app.register_blueprint(rag_bp)
