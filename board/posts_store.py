@@ -60,6 +60,12 @@ class PostStore:
         docs = self._collection.find({}, {"body": 0}).sort([("created_at", -1), ("_id", -1)])
         return [_summary_out(d) for d in docs]
 
+    def list_for_index(self):
+        """RAG 재색인용 전체 글: 색인에 쓰는 필드(제목·본문·태그·댓글 작성자·내용)만."""
+        docs = self._collection.find({}, {"title": 1, "body": 1, "tags": 1, "comments.author": 1, "comments.body": 1})
+        return [{"id": str(d["_id"]), "title": d["title"], "body": d["body"], "tags": d.get("tags", []),
+                 "comments": d.get("comments", [])} for d in docs]
+
     def get(self, post_id):
         oid = _object_id(post_id)
         doc = oid and self._collection.find_one({"_id": oid})

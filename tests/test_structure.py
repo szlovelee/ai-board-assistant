@@ -7,8 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 BOARD = ROOT / "board"
 JS = BOARD / "static" / "js"
 
-API_MODULES = ["posts_api.py", "uploads_api.py"]
-LOWER_MODULES = ["posts_store.py", "posts_validation.py", "rendering.py", "image_store.py"]
+API_MODULES = ["posts_api.py", "uploads_api.py", "rag_api.py"]
+LOWER_MODULES = ["posts_store.py", "posts_validation.py", "rendering.py", "image_store.py",
+                 "rag_documents.py", "rag_index.py", "rag_answer.py"]
 
 
 def imported_modules(path):
@@ -56,7 +57,8 @@ def test_rendering_and_validation_do_not_touch_storage():
 
 # --- 프런트엔드 ---
 
-JS_MODULES = ["main.js", "view.js", "dom.js", "api.js", "graph.js", "posts.js", "editor.js", "mermaid.js"]
+JS_MODULES = ["main.js", "view.js", "dom.js", "api.js", "graph.js", "posts.js", "editor.js", "mermaid.js",
+              "assistant.js"]
 
 
 def js_imports(name):

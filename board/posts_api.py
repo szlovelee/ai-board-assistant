@@ -25,6 +25,17 @@ def _found(result):
     return result
 
 
+def _sync_rag(post_id, deleted=False):
+    """RAG가 켜져 있으면 저장 직후 색인을 맞춘다. 실패는 RagSync가 로그로만 남긴다."""
+    rag = current_app.extensions.get("rag_sync")
+    if rag is None:
+        return
+    if deleted:
+        rag.post_deleted(post_id)
+    else:
+        rag.post_changed(post_id)
+
+
 @bp.get("")
 def list_posts():
     return jsonify(posts=_store().list_summaries())
@@ -37,23 +48,30 @@ def get_post(post_id):
 
 @bp.post("")
 def create_post():
-    return jsonify(_store().create(_validated(validate_post))), 201
+    post = _store().create(_validated(validate_post))
+    _sync_rag(post["id"])
+    return jsonify(post), 201
 
 
 @bp.put("/<post_id>")
 def update_post(post_id):
     # 로그인이 없는 로컬 데모: ID를 아는 누구나 수정할 수 있다(README 제약 참고).
     fields = _validated(validate_post_update)
-    return jsonify(_found(_store().update(post_id, fields)))
+    post = _found(_store().update(post_id, fields))
+    _sync_rag(post_id)
+    return jsonify(post)
 
 
 @bp.delete("/<post_id>")
 def delete_post(post_id):
     _found(_store().delete(post_id))
+    _sync_rag(post_id, deleted=True)
     return "", 204
 
 
 @bp.post("/<post_id>/comments")
 def add_comment(post_id):
     fields = _validated(validate_comment)
-    return jsonify(_found(_store().add_comment(post_id, fields))), 201
+    comment = _found(_store().add_comment(post_id, fields))
+    _sync_rag(post_id)
+    return jsonify(comment), 201

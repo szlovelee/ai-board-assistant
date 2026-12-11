@@ -1,12 +1,13 @@
-"""게시글·note(저장 필드 comments) 입력 검증. HTTP와 저장소를 모르며, 잘못된 입력은 ValidationError로 알린다."""
+"""게시글·note(저장 필드 comments)·AI 도우미 질문 입력 검증. HTTP와 저장소를 모르며, 잘못된 입력은 ValidationError로 알린다."""
 
 # 로그인 연결 전 작성자 기본값. 로그인을 붙이면 이 값 대신 세션 사용자 이름을 넣는 자리다.
 DEFAULT_AUTHOR = "unknown"
 
-LIMITS = {"title": 200, "body": 50000, "author": 50, "tag": 30, "tags": 10, "comment": 5000}
+LIMITS = {"title": 200, "body": 50000, "author": 50, "tag": 30, "tags": 10, "comment": 5000, "question": 1000}
 
 POST_FIELDS = {"title", "body", "author", "tags"}
 COMMENT_FIELDS = {"author", "body"}
+QUESTION_FIELDS = {"question"}
 
 
 class ValidationError(ValueError):
@@ -87,3 +88,9 @@ def validate_comment(data):
         "author": _author(data) or DEFAULT_AUTHOR,
         "body": _text(data, "body", LIMITS["comment"], "note").strip(),
     }
+
+
+def validate_question(data):
+    """AI 도우미 질문(/api/rag/ask). 앞뒤 공백을 뺀 문자열을 돌려준다."""
+    data = _object(data, QUESTION_FIELDS)
+    return _text(data, "question", LIMITS["question"], "질문").strip()

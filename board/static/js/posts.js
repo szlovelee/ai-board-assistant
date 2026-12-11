@@ -46,12 +46,17 @@ function postActions(post, token) {
     status);
 }
 
+// innerHTML은 서버가 render_markdown으로 escape해 만든 HTML(게시글 body_html, AI 답변 answer_html)에만 쓴다.
+export function markdownBlock(html) {
+  const node = el("div", { className: "markdown" });
+  node.innerHTML = html;
+  return node;
+}
+
 export async function renderDetail(id, token) {
   const post = await api(postUrl(id));
   if (!isCurrent(token)) return;
-  // innerHTML은 서버가 escape해 렌더링한 body_html에만 쓴다.
-  const body = el("div", { className: "markdown" });
-  body.innerHTML = post.body_html;
+  const body = markdownBlock(post.body_html);
 
   // note: 글을 읽으며 남기는 짧은 기록. 저장은 기존 comments 배열과 /comments API를 그대로 쓴다.
   const notes = el("div", {}, ...post.comments.map((c) =>

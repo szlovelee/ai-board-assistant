@@ -217,6 +217,16 @@ header nav a:focus-visible { outline: none; }
 .post-actions a:hover, .post-actions button.danger:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .post-actions button.danger:disabled { color: var(--disabled-text); }
 .post-actions .error { flex-basis: 100%; margin: 0; text-align: right; }
+.assistant-intro { margin: 0 0 28px; }
+.assistant-result { margin-top: 36px; }
+.assistant-label { margin: 0 0 6px; color: var(--muted); font: 500 12px/1.5 var(--font-ui); }
+.assistant-answer .markdown > :first-child, .assistant-ungrounded .markdown > :first-child { margin-top: 0; }
+.assistant-answer .markdown > :last-child, .assistant-ungrounded .markdown > :last-child { margin-bottom: 0; }
+.assistant-ungrounded { padding: 16px 18px; border: 1px dashed var(--color-fog); border-radius: var(--radius-xl); color: var(--muted); }
+.assistant-result h2 { margin: 28px 0 6px; padding-top: 24px; border-top: 1px solid var(--color-ash-border); font-size: 14px; }
+.assistant-sources { list-style: none; margin: 0; padding: 0; }
+.assistant-sources a { display: block; padding: 12px 18px; border-radius: var(--radius-md); color: var(--text); font: 500 14px/1.5 var(--font-ui); text-decoration: none; transition: background-color .25s ease; }
+.assistant-sources a:hover, .assistant-sources a:focus-visible { background: var(--surface-row-hover); }
 .graph { min-height: 36rem; display: grid; align-items: center; padding: 28px; }
 .graph-area { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); grid-auto-rows: 6rem; align-content: center; justify-items: center; align-items: center; min-height: 18rem; list-style: none; margin: 0; padding: 0; }
 .graph-area li { transform: translate(calc(var(--dx) * .7rem), calc(var(--dy) * 1.2rem)); }

@@ -1,16 +1,10 @@
 // 화면 라우팅: 주소의 # 경로에 맞는 화면을 그린다.
-import { app, el, showError } from "./dom.js";
+import { renderAssistant } from "./assistant.js";
+import { app, showError } from "./dom.js";
 import { renderEdit, renderNew } from "./editor.js";
 import { renderGraph, stopGraphObservation } from "./graph.js";
 import { renderDetail, renderList } from "./posts.js";
 import { isCurrent, nextView } from "./view.js";
-
-function renderAssistant() {
-  app.replaceChildren(
-    el("h1", { textContent: "AI 도우미" }),
-    el("p", { className: "card notice", textContent: "AI 도우미(RAG 질문 답변·Agent)는 아직 구현하지 않았습니다." }),
-  );
-}
 
 export async function route() {
   const token = nextView();

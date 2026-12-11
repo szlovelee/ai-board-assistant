@@ -1,5 +1,6 @@
 import os
 
+import click
 from flask import Flask, jsonify
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
@@ -8,6 +9,9 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from .image_store import ImageStore
 from .posts_api import bp as posts_bp
 from .posts_store import PostStore
+from .rag_answer import GeminiChat, RagAnswerer
+from .rag_api import bp as rag_bp
+from .rag_index import GeminiEmbedder, RagSync, open_index
 from .uploads_api import bp as uploads_bp
 
 
@@ -19,6 +23,15 @@ def create_app(config=None):
         MAX_CONTENT_LENGTH=1024 * 1024,
         # 기본값: 저장소 밖으로 내보내지 않는 Flask instance 폴더(.gitignore 대상)
         UPLOAD_DIR=os.environ.get("UPLOAD_DIR") or os.path.join(app.instance_path, "uploads"),
+        RAG_CHROMA_DIR=os.environ.get("RAG_CHROMA_DIR") or os.path.join(app.instance_path, "chroma"),
+        RAG_EMBEDDING_MODEL=os.environ.get("RAG_EMBEDDING_MODEL", "gemini-embedding-2"),
+        # 차원을 바꾸면 기존 Chroma 색인과 맞지 않으므로 폴더를 비우고 다시 색인한다.
+        RAG_EMBEDDING_DIMENSIONS=int(os.environ.get("RAG_EMBEDDING_DIMENSIONS", "768")),
+        RAG_CHAT_MODEL=os.environ.get("RAG_CHAT_MODEL", "gemini-3.5-flash-lite"),  # 답변 생성(2차)에서 사용
+        # 근거 부족 기준(임시값, M01 근거): 질문과의 유사도가 이보다 낮은 조각은 조각마다 버린다.
+        RAG_MIN_SCORE=float(os.environ.get("RAG_MIN_SCORE", "0.64")),
+        RAG_EMBED=None,  # 테스트가 가짜 embedder(documents·query)를 넣는 자리
+        RAG_CHAT=None,  # 테스트가 가짜 LLM(generate)을 넣는 자리
     )
     if config:
         app.config.update(config)
@@ -29,8 +42,29 @@ def create_app(config=None):
     app.extensions["post_store"] = PostStore(client[app.config["MONGO_DB_NAME"]]["posts"])
     app.extensions["image_store"] = ImageStore(app.config["UPLOAD_DIR"])
 
+    # RAG 색인: 테스트가 embedder를 넣었거나, 테스트가 아니고 GEMINI_API_KEY가 있을 때만 켠다.
+    embed, chat = app.config["RAG_EMBED"], app.config["RAG_CHAT"]
+    if embed is None and not app.testing and os.environ.get("GEMINI_API_KEY"):
+        key = os.environ["GEMINI_API_KEY"]
+        embed = GeminiEmbedder(app.config["RAG_EMBEDDING_MODEL"], app.config["RAG_EMBEDDING_DIMENSIONS"], key)
+        chat = GeminiChat(app.config["RAG_CHAT_MODEL"], key)
+    if embed is not None:
+        rag_index = open_index(app.config["RAG_CHROMA_DIR"], embed)
+        app.extensions["rag_sync"] = RagSync(app.extensions["post_store"], rag_index)
+        if chat is not None:
+            app.extensions["rag_answerer"] = RagAnswerer(rag_index, chat, app.config["RAG_MIN_SCORE"])
+
+    @app.cli.command("rag-reindex")
+    def rag_reindex():
+        """MongoDB 글과 Chroma 색인을 지문으로 맞춘다(처음 전체 색인 포함)."""
+        rag = app.extensions.get("rag_sync")
+        if rag is None:
+            raise click.ClickException("RAG가 꺼져 있다: GEMINI_API_KEY를 설정하라.")
+        click.echo(rag.index.reindex(app.extensions["post_store"].list_for_index()))
+
     app.register_blueprint(posts_bp)
     app.register_blueprint(uploads_bp)
+    app.register_blueprint(rag_bp)
 
     @app.get("/")
     def index():

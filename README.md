@@ -29,7 +29,7 @@
 
 <!-- 서비스 개요와 실제 구현 결과는 구현 후 기록 -->
 
-구현 전 서비스 방향과 과제 필수 기능의 관계는 [기획 문서](docs/PLAN.md)에 정리했다. 아직 구현 결과는 아니다.
+서비스 방향과 과제 필수 기능의 관계는 [기획 문서](docs/PLAN.md)에 정리했다. 기획은 구현 증거와 구분한다.
 
 새 화면의 디자인 기준은 [디자인 가이드](docs/DESIGN.md)에 정리했다. Pretendard 웹폰트는 `board/static/fonts/`에서 자체 제공한다.
 
@@ -42,9 +42,9 @@
 | Database | MongoDB (`posts` 컬렉션, note는 게시글 안 `comments` 배열) |
 | Markdown | markdown-it-py — 원문 HTML은 escape, `javascript:` 링크 차단. Notion `<aside>` 블록만 속성 없는 `<aside>`로 표시 |
 | 다이어그램 | Mermaid 12.4.1 (`board/static/vendor/`에 포함, MIT). mermaid 코드블록이 있는 글에서만 불러옴 |
-| LLM API | |
-| Embedding | |
-| Vector Store | |
+| LLM API | Gemini `gemini-3.5-flash-lite` (구현·확인) |
+| Embedding | Gemini `gemini-embedding-2`, 768차원 (구현·확인) |
+| Vector Store | Chroma (구현·확인) |
 
 ## 3. 실행 방법과 환경 변수
 
@@ -60,15 +60,19 @@ cp .env.example .env
 
 # seed data 적재 — 아직 없음
 
-# 서버 실행 → http://127.0.0.1:5001 (macOS는 5000번을 AirPlay가 쓰는 경우가 많음)
+# RAG 초기 색인·복구: 서버가 꺼진 상태에서 실행하고 성공 결과를 확인
+.venv/bin/flask --app board rag-reindex
+# 실행 중인 서버와 별도 재색인 명령에서 같은 Chroma 폴더를 동시에 열지 말 것
+
+# 색인 완료 후 서버 실행 → http://127.0.0.1:5001 (macOS는 5000번을 AirPlay가 쓰는 경우가 많음)
 .venv/bin/flask --app board run --port 5001
 
 # 테스트: MongoDB 없이 실행되는 테스트만 돌고 나머지는 skip
 .venv/bin/python -m pytest
 # 실제 MongoDB 테스트 포함 (임시 DB를 만들고 끝나면 삭제)
 TEST_MONGO_URI=mongodb://127.0.0.1:27017 .venv/bin/python -m pytest
-# 화면(app.js) 테스트 — Node.js 18 이상, 추가 설치 없음
-node --experimental-vm-modules --test tests/home_graph.test.cjs tests/editor_mermaid.test.cjs tests/post_edit.test.cjs
+# 화면 테스트 — Node.js 18 이상, 추가 설치 없음
+node --experimental-vm-modules --test tests/*.test.cjs
 ```
 
 로컬에 MongoDB가 없다면 Docker 예: `docker run -d --name ai-board-mongo -p 127.0.0.1:27017:27017 mongo:7` (같은 이름·포트가 이미 있으면 새로 만들지 말고 기존 것을 사용).
@@ -81,6 +85,9 @@ node --experimental-vm-modules --test tests/home_graph.test.cjs tests/editor_mer
 | `MONGO_DB_NAME` | DB 이름. 기본값 `ai_board` |
 | `UPLOAD_DIR` | 업로드 이미지 저장 폴더. 기본값 `instance/uploads` (Git 제외, 서버를 다시 켜도 유지) |
 | `TEST_MONGO_URI` | 테스트 전용. 설정하면 DB 테스트를 실행 |
+| `GEMINI_API_KEY` | RAG embedding·답변용 API 키. 없으면 AI 도우미는 503으로 안내 |
+| `RAG_CHROMA_DIR` | Chroma 저장 폴더. 기본값 `instance/chroma` (Git 제외) |
+| `RAG_MIN_SCORE` | 조각별 근거 기준. 기본값 `0.64` (글 4개로 정한 임시값) |
 
 ## 4. 웹 화면 설명
 
@@ -99,7 +106,7 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 '이미지 첨부'로 PNG·JPEG·GIF·WebP(5MB 이하)를 올리면 본문 커서 위치에 `![파일명](/uploads/…)`이 들어간다. 작성·수정·note 화면에는 작성자 입력이 없다. 로그인 전이므로 새 글과 note는 서버가 작성자를 `unknown`으로 기록하고, 글을 수정해도 원래 작성자는 바뀌지 않는다(예전처럼 API에 `author`를 직접 보내면 그 값을 쓴다).
 
 ### AI 도우미
-<!-- 스크린샷 + 설명 -->
+`#/assistant`에서 질문하면 답변과 참고 글 링크를 표시한다. 검색할 근거가 없으면 그 사실을 알리고, 외부 API 실패는 별도 오류로 표시한다. 답변 Markdown은 게시글과 같은 서버 변환기로 표시한다. 화면 모양은 사용자 승인 전이다.
 
 ## 5. API 목록
 
@@ -111,7 +118,7 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 | PUT | `/api/posts/<id>` | 게시글 수정 — 작성과 같은 필드·검증, ID·작성일·note 유지, `updated_at` 기록. `author`를 보내지 않으면 원래 작성자 유지 (구현) |
 | DELETE | `/api/posts/<id>` | 게시글 삭제 — 성공 시 204 (구현) |
 | POST | `/api/posts/<id>/comments` | note 작성 — 경로·필드 이름은 호환을 위해 `comments` 유지 (구현) |
-| POST | `/api/rag/ask` | 게시판 데이터 기반 질문 답변 (미구현) |
+| POST | `/api/rag/ask` | `{"question":"..."}` → `answer`, `answer_html`, `grounded`, `sources`(글 ID·제목). 근거 부족이면 참고 글 없음 (구현) |
 | POST | `/api/agent/run` | 자연어 요청 기반 Agent 실행 (미구현) |
 | POST | `/api/uploads` | 이미지 업로드 (multipart `file`) → `{"url": "/uploads/<무작위 이름>"}` (구현) |
 | GET | `/uploads/<name>` | 업로드한 이미지 제공 (구현) |
@@ -122,7 +129,10 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 
 <!-- 게시글/댓글 스키마, seed data 구성 -->
 
-1차 화면·데이터 구성과 **현재 구현된 소스 파일·클래스 관계**는 [아키텍처 문서](docs/ARCHITECTURE.md)에 정리했다. 데이터 형태는 개발 중 변경 가능하다. [기본 기능 실습 노트북](notebooks/basic_board.ipynb)은 입력 검사·Markdown·Flask API·이미지 업로드를 작은 셀로 확인한다. 기본 셀은 MongoDB 없이 실행되고, 마지막 DB 실습은 명시적으로 켜야 한다.
+1차 화면·데이터 구성과 **현재 구현된 소스 파일·클래스 관계**는 [아키텍처 문서](docs/ARCHITECTURE.md)에 정리했다. 데이터 형태는 개발 중 변경 가능하다. 실습 노트북은 두 개다.
+
+- [기본 기능 실습 노트북](notebooks/basic_board.ipynb): 입력 검사·Markdown·Flask API·이미지 업로드를 작은 셀로 확인한다. 기본 셀은 MongoDB 없이 실행되고, 마지막 DB 실습은 명시적으로 켜야 한다.
+- [RAG 실습 노트북](notebooks/rag.ipynb): 현재 구현된 RAG 흐름(문서 변환 → chunk → 색인 → 검색 → 답변 → `/api/rag/ask`)을 예시 글 5개로 따라간다. 기본 셀은 Gemini·MongoDB·실제 Chroma 폴더를 쓰지 않고 임시 폴더와 가짜 embedding·LLM만 쓴다. 실제 Gemini 호출은 맨 아래 셀의 `RUN_GEMINI_EXERCISE`를 직접 `True`로 바꿀 때만 실행된다. 관찰용이며 자동 테스트나 seed 30개 기준의 재평가를 대신하지 않는다.
 
 노트북을 실행할 때는 저장소의 `.venv`에 `ipykernel`을 설치하고 커널로 등록한다. 노트북 실행 UI가 없다면 별도로 설치한다.
 
@@ -130,6 +140,8 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 .venv/bin/pip install ipykernel jupyterlab
 .venv/bin/python -m ipykernel install --prefix .venv --name ai-board-assistant --display-name "Python (ai-board-assistant)"
 .venv/bin/jupyter lab notebooks/basic_board.ipynb
+# RAG 노트북은 같은 커널로 연다
+.venv/bin/jupyter lab notebooks/rag.ipynb
 ```
 
 코드는 책임별로 나눈다(화면 → HTTP API → 검증·저장소 → MongoDB·파일).
@@ -141,18 +153,26 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 | `board/posts_store.py` | MongoDB 조회·변경과 응답 형태 직렬화 |
 | `board/rendering.py` | Markdown·`<aside>` 렌더링, 코드블록 문법 강조(Pygments) |
 | `board/image_store.py` | 업로드 이미지 형식·크기 검증과 저장 |
-| `board/static/js/*.js` | `main`(라우팅), `api`, `dom`, `view`(화면 전환 번호), `graph`, `posts`(목록·상세·삭제), `editor`(작성·수정·이미지 첨부), `mermaid` |
+| `board/rag_documents.py` | 게시글 → RAG 문서·chunk 변환, 지문 |
+| `board/rag_index.py` | Gemini embedding, Chroma 색인·검색, 재색인, 저장 시 색인 갱신(`RagSync`) |
+| `board/rag_answer.py`, `board/rag_api.py` | 근거 기준 적용·LLM 답변 생성 / `/api/rag/ask` HTTP 처리 |
+| `board/static/js/*.js` | `main`(라우팅), `api`, `dom`, `view`(화면 전환 번호), `graph`, `posts`(목록·상세·삭제), `editor`(작성·수정·이미지 첨부), `mermaid`, `assistant`(AI 도우미 화면) |
 
 `tests/test_structure.py`가 API 파일의 MongoDB 직접 사용, 하위 모듈의 Flask 의존, 프런트엔드 책임 섞임을 검사한다.
 
 ## 7. RAG 구현 방식
 
-<!-- 문서 변환 → chunk 분할 → embedding → top-k 검색 → context 구성 → 답변 생성 -->
-
 ### 문서 변환과 chunking
+게시글의 제목·본문·태그·댓글을 문서로 바꾼다. 긴 글은 Markdown 제목과 문단을 기준으로 최대 1,200자 조각(약 200자 겹침)으로 나눈다. 조각에는 원래 글의 ID·제목을 남긴다.
+
 ### Embedding과 검색
+`gemini-embedding-2`(768차원)로 벡터를 만들고 로컬 Chroma에 저장한다. 질문과 가까운 조각 상위 5개를 찾는다. 글을 저장·수정·삭제하거나 note를 추가하면 색인도 갱신한다.
+
 ### 프롬프트 구성
+남은 조각만 `gemini-3.5-flash-lite`에 전달하며, 근거 밖 내용은 지어내지 말라고 지시한다. 답변은 안전한 Markdown HTML과 참고 글 ID·제목을 함께 돌려준다.
+
 ### 근거 부족 처리
+유사도 `0.64` 미만은 **조각마다** 제외한다. 남은 조각이 없으면 LLM을 부르지 않고 근거 부족으로 답한다. 이 기준은 글 4개로 정한 임시값이므로 seed data 30개 이후 재평가한다. 수동 재색인은 **서버를 먼저 종료 → 명령 성공 확인 → 새로 시작** 순서로 한다. 상세 기준·검증 결과는 [RAG 테스트 기준](docs/RAG_TESTS.md)과 [아키텍처](docs/ARCHITECTURE.md#6-rag-설계--1차안)를 참고한다. 코드 흐름은 [RAG 실습 노트북](notebooks/rag.ipynb)으로 따라가 볼 수 있다.
 
 ## 8. MCP tool 목록
 
