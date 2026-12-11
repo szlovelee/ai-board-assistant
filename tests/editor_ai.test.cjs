@@ -28,8 +28,12 @@ test("AI 요청은 현재 초안을 보내고, 제안은 확인 전에는 입력
   assert.equal(body.value, "기존 본문");
   assert.equal(byName(env.root, "tags").value, "C,C++");
   assert.ok(button(env.root, "제목 적용"));
-  assert.match(byClass(env.root, "editor-suggestions")[0].textContent, /용어를 확인하세요/);
-  assert.match(byClass(env.root, "editor-suggestions")[0].textContent, /새 태그/);
+  const panel = byClass(env.root, "editor-suggestions")[0];
+  assert.match(panel.textContent, /현재 제목: 원제/);
+  assert.match(panel.textContent, /제안 제목: TCP 연결/);
+  assert.match(panel.textContent, /현재 태그: C,C\+\+/);
+  assert.match(panel.textContent, /용어를 확인하세요/);
+  assert.match(panel.textContent, /새 태그/);
 });
 
 test("추천 태그 선택 목록에는 AI가 추천한 태그만 보인다", async () => {
@@ -39,7 +43,8 @@ test("추천 태그 선택 목록에는 AI가 추천한 태그만 보인다", as
   await done;
   const panel = byClass(env.root, "editor-suggestions")[0];
   assert.deepEqual(byClass(panel, "suggested-tag").map(n => n.textContent), ["네트워크", "새태그"]);
-  assert.doesNotMatch(panel.textContent, /현재 태그:|C,C\+\+|Python/);
+  assert.match(panel.textContent, /현재 태그: C,C\+\+/);
+  assert.doesNotMatch(panel.textContent, /Python/);
   assert.match(panel.textContent, /기존 태그/);
   assert.match(panel.textContent, /새 태그/);
 });
@@ -48,6 +53,12 @@ test("글 작성 화면에 태그 최대 3개를 안내한다", async () => {
   const env = await page();
   assert.ok(all(env.root, n => n.tag === "label" && n.htmlFor === "p-tags"
     && /최대 3개/.test(n.textContent)).length === 1);
+  const rail = byClass(env.root, "editor-rail")[0];
+  assert.ok(rail);
+  assert.equal(rail.children[0], byClass(rail, "side-rail-scroll")[0]);
+  assert.ok(button(rail, "AI 제안 받기"));
+  assert.ok(byClass(rail, "editor-suggestions")[0]);
+  assert.equal(byClass(all(env.root, n => n.tag === "form")[0], "editor-suggestions").length, 0);
 });
 
 test("제목만 적용하거나 태그를 선택할 수 있고 원문은 사람이 수정한다", async () => {

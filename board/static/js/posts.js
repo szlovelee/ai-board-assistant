@@ -2,7 +2,8 @@
 import { api, postUrl } from "./api.js";
 import { app, el, formatDate, formValues, tags } from "./dom.js";
 import { renderMermaid } from "./mermaid.js";
-import { isCurrent } from "./view.js";
+import { renderMath } from "./math.js";
+import { isCurrent, rememberEditPosition } from "./view.js";
 
 export async function renderList(token) {
   const { posts } = await api("/api/posts");
@@ -26,7 +27,7 @@ export async function renderList(token) {
   );
 }
 
-function postActions(post, token) {
+function postActions(post, token, body) {
   const status = el("p", { className: "error", role: "alert" });
   const remove = el("button", { type: "button", className: "danger", textContent: "삭제" });
   remove.addEventListener("click", async () => {
@@ -40,8 +41,10 @@ function postActions(post, token) {
       remove.disabled = false;
     }
   });
+  const edit = el("a", { href: `#/posts/${encodeURIComponent(post.id)}/edit`, textContent: "수정" });
+  edit.addEventListener("click", () => rememberEditPosition(post.id, body));
   return el("div", { className: "post-actions" },
-    el("a", { href: `#/posts/${encodeURIComponent(post.id)}/edit`, textContent: "수정" }),
+    edit,
     remove,
     status);
 }
@@ -53,7 +56,7 @@ export function markdownBlock(html) {
   return node;
 }
 
-export async function renderDetail(id, token) {
+export async function renderDetail(id, token, assistantWidget) {
   const post = await api(postUrl(id));
   if (!isCurrent(token)) return;
   const body = markdownBlock(post.body_html);
@@ -75,13 +78,15 @@ export async function renderDetail(id, token) {
     try {
       await api(`${postUrl(id)}/comments`, { method: "POST", body: JSON.stringify(formValues(form)) });
       // 같은 화면의 재조회라 화면 번호를 그대로 쓴다: 이전 DOM의 삭제 완료 이동도 계속 유효하다.
-      if (isCurrent(token)) await renderDetail(id, token);
+      if (isCurrent(token)) await renderDetail(id, token, assistantWidget);
     } catch (err) {
       status.textContent = err.message;
     }
   });
 
   const edited = post.updated_at ? ` · 수정 ${formatDate(post.updated_at)}` : "";
+  const railEdit = el("a", { className: "rail-edit", href: `#/posts/${encodeURIComponent(id)}/edit`, textContent: "수정하기" });
+  railEdit.addEventListener("click", () => rememberEditPosition(post.id, body));
   app.replaceChildren(
     el("article", { className: "card" },
       el("div", { className: "post-heading" },
@@ -89,16 +94,20 @@ export async function renderDetail(id, token) {
           el("h1", { textContent: post.title }),
           el("div", { className: "meta", textContent: `${post.author} · ${formatDate(post.created_at)}${edited}` }),
           tags(post.tags)),
-        postActions(post, token)),
+        postActions(post, token, body)),
       body),
-    el("section", { className: "card notice" },
-      el("button", { type: "button", disabled: true, textContent: "AI 요약" }),
-      el("p", { textContent: "AI 요약은 아직 구현하지 않았습니다." })),
     el("section", { className: "card notes" },
       el("h2", { textContent: `note ${post.comments.length}개` }),
       el("p", { className: "meta", textContent: "이 글을 읽으며 떠오른 보충 설명, 질문, 정정할 점을 짧게 기록해 두는 곳입니다." }),
       notes,
       form),
+    el("aside", { className: "detail-rail side-rail", ariaLabel: "글 도구" },
+      el("div", { className: "side-rail-scroll" },
+        railEdit,
+        el("h2", { textContent: "AI에게 질문하기" }),
+        el("p", { className: "meta", textContent: "게시판 글을 근거로 답합니다." }),
+        assistantWidget())),
   );
+  await renderMath(body);
   await renderMermaid(body);
 }

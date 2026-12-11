@@ -30,6 +30,31 @@ test("상세에 수정 링크와 삭제 버튼이 있고, 수정된 글은 수�
   assert.doesNotMatch(texts(plain.root), /· 수정 /);
 });
 
+test("긴 글에서도 수정과 AI 질문을 옆 패널에서 이용한다", async () => {
+  const env = await detail();
+  const rail = byClass(env.root, "detail-rail")[0];
+  assert.ok(rail);
+  const scroll = byClass(rail, "side-rail-scroll")[0];
+  assert.ok(scroll);
+  assert.equal(rail.children[0], scroll);
+  assert.equal(all(rail, n => n.tag === "a" && n.textContent === "수정하기")[0].href, `#/posts/${ID}/edit`);
+  assert.ok(byName(rail, "question"));
+  assert.equal(byClass(env.root, "notice").length, 0);
+});
+
+test("읽던 문구에서 수정하면 해당 원문 위치로 커서가 이동한다", async () => {
+  const env = await detail({}, post({ body: "첫 문단\n\n다시 찾을 문구\n\n마지막", body_html: "<p>첫 문단</p><p>다시 찾을 문구</p><p>마지막</p>" }));
+  const renderedBody = byClass(env.root, "markdown")[0];
+  env.window.getSelection = () => ({ anchorNode: renderedBody, toString: () => "다시 찾을 문구" });
+  const railLink = all(byClass(env.root, "detail-rail")[0], n => n.tag === "a" && n.textContent === "수정하기")[0];
+  railLink.listeners.click();
+  env.location.hash = railLink.href;
+  const done = env.module("main.js").route();
+  env.pending[1].resolve(ok(post({ body: "첫 문단\n\n다시 찾을 문구\n\n마지막" })));
+  await done;
+  assert.equal(byName(env.root, "body").selectionStart, "첫 문단\n\n".length);
+});
+
 test("수정·삭제는 노트 카드 제목 구간의 오른쪽에 놓인다", async () => {
   const { root } = await detail();
   const article = all(root, (n) => n.tag === "article")[0];

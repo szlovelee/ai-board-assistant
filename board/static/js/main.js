@@ -1,5 +1,5 @@
 // 화면 라우팅: 주소의 # 경로에 맞는 화면을 그린다.
-import { renderAssistant } from "./assistant.js";
+import { assistantWidget, renderAssistant } from "./assistant.js";
 import { app, showError } from "./dom.js";
 import { renderEdit, renderNew } from "./editor.js";
 import { renderGraph, stopGraphObservation } from "./graph.js";
@@ -20,7 +20,7 @@ export async function route() {
     else link.removeAttribute("aria-current");
   }
   try {
-    if (detail) await renderDetail(decodeURIComponent(detail[1]), token);
+    if (detail) await renderDetail(decodeURIComponent(detail[1]), token, assistantWidget);
     else if (edit) await renderEdit(decodeURIComponent(edit[1]), token);
     else if (hash === "#/new") renderNew(token);
     else if (hash === "#/assistant") renderAssistant();

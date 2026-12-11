@@ -41,6 +41,7 @@
 | Backend | Flask (게시판 API 구현) |
 | Database | MongoDB (`posts` 컬렉션, note는 게시글 안 `comments` 배열) |
 | Markdown | markdown-it-py — 원문 HTML은 escape, `javascript:` 링크 차단. Notion `<aside>` 블록만 속성 없는 `<aside>`로 표시 |
+| 수식 | mdit-py-plugins 0.7.0으로 `$...$`·`$$...$$`를 구분하고 KaTeX 0.19.1로 표시. KaTeX 파일·폰트는 `board/static/vendor/katex/`에 포함(MIT) |
 | 다이어그램 | Mermaid 12.4.1 (`board/static/vendor/`에 포함, MIT). mermaid 코드블록이 있는 글에서만 불러옴 |
 | LLM API | Gemini `gemini-3.5-flash-lite` (구현·확인) |
 | Embedding | Gemini `gemini-embedding-2`, 768차원 (구현·확인) |

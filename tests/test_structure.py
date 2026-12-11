@@ -57,7 +57,7 @@ def test_rendering_and_validation_do_not_touch_storage():
 
 # --- 프런트엔드 ---
 
-JS_MODULES = ["main.js", "view.js", "dom.js", "api.js", "graph.js", "posts.js", "editor.js", "mermaid.js",
+JS_MODULES = ["main.js", "view.js", "dom.js", "api.js", "graph.js", "posts.js", "editor.js", "mermaid.js", "math.js",
               "assistant.js"]
 
 

@@ -2,8 +2,9 @@
 import { api } from "./api.js";
 import { app, el, formValues } from "./dom.js";
 import { markdownBlock } from "./posts.js";
+import { renderMath } from "./math.js";
 
-export function renderAssistant() {
+export function assistantWidget() {
   // 다른 화면으로 가면 result가 화면에서 떨어지므로 늦은 응답이 새 화면을 덮어쓰지 않는다.
   const result = el("section", { className: "assistant-result" });
   const submit = el("button", { type: "submit", className: "editor-save", textContent: "질문하기" });
@@ -21,6 +22,7 @@ export function renderAssistant() {
     try {
       const data = await api("/api/rag/ask", { method: "POST", body: JSON.stringify(formValues(form)) });
       result.replaceChildren(...answerView(data));
+      await renderMath(result);
     } catch (err) {
       result.replaceChildren(el("p", { className: "error", role: "alert", textContent: err.message }));
     } finally {
@@ -28,12 +30,14 @@ export function renderAssistant() {
       submit.disabled = false;
     }
   });
+  return el("div", { className: "assistant-widget" }, form, result);
+}
+
+export function renderAssistant() {
   app.replaceChildren(
     el("h1", { textContent: "AI 도우미" }),
     el("p", { className: "meta assistant-intro", textContent: "작성한 글을 근거로 답합니다. 근거가 되는 글을 찾지 못하면 답을 지어내지 않고 알려 줍니다." }),
-    form,
-    result,
-  );
+    assistantWidget());
 }
 
 function answerView(data) {

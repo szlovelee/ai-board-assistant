@@ -1,6 +1,21 @@
 from board.rendering import render_markdown
 
 
+def test_inline_and_display_latex_are_kept_as_separate_math_elements():
+    html = render_markdown("식 $x_i^2$와 $\\frac{a}{b}$\n\n$$\nE = mc^2\n$$")
+    assert '<span class="math inline">x_i^2</span>' in html
+    assert '<span class="math inline">\\frac{a}{b}</span>' in html
+    assert '<div class="math block">' in html and "E = mc^2" in html
+
+
+def test_latex_does_not_run_inside_code_or_unescaped_html():
+    html = render_markdown("`$x_i$`\n\n```text\n$$\\frac{a}{b}$$\n```\n\n$<img src=x onerror=alert(1)>$")
+    assert '<code>$x_i$</code>' in html
+    assert "<pre><code" in html and "$$\\frac{a}{b}$$" in html
+    assert html.count('class="math inline"') == 1
+    assert "<img" not in html and "&lt;img" in html
+
+
 # --- Mermaid: 서버는 원문을 코드블록으로 남기고, 다이어그램 변환은 브라우저가 맡는다 ---
 
 def test_mermaid_fence_stays_escaped_code_block_for_client_rendering():

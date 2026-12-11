@@ -1,7 +1,7 @@
 // 글 작성·수정 화면과 이미지 첨부(업로드 후 본문 커서 위치에 Markdown 삽입).
 import { api, postUrl } from "./api.js";
 import { app, el, formValues } from "./dom.js";
-import { isCurrent } from "./view.js";
+import { isCurrent, takeEditPosition } from "./view.js";
 
 // 파일명을 alt로 쓴다. Markdown 문법으로 해석될 문자는 escape하고 줄바꿈은 공백으로 바꾼다.
 export function markdownImage(filename, url) {
@@ -35,9 +35,6 @@ function postForm({ initial = {}, submitLabel, save, token }) {
     tagInput,
     el("label", { htmlFor: "p-body", textContent: "본문 (Markdown)" }),
     body,
-    aiButton,
-    aiStatus,
-    suggestions,
     el("label", { htmlFor: "p-image", textContent: "이미지 첨부 (PNG·JPEG·GIF·WebP, 5MB 이하 — 본문 커서 위치에 삽입)" }),
     image,
     uploadStatus,
@@ -50,6 +47,7 @@ function postForm({ initial = {}, submitLabel, save, token }) {
       return;
     }
     const snapshot = { title: title.value, body: body.value };
+    const currentTags = tagInput.value;
     aiButton.disabled = true;
     aiStatus.textContent = "제안을 만드는 중…";
     suggestions.replaceChildren();
@@ -61,7 +59,9 @@ function postForm({ initial = {}, submitLabel, save, token }) {
         aiStatus.textContent = "초안이 바뀌었습니다. 최신 내용으로 다시 제안을 받아 주세요.";
         return;
       }
-      const proposedTitle = el("p", { textContent: `제안 제목: ${result.title}` });
+      const titleCompare = el("div", { className: "editor-compare" },
+        el("p", { className: "meta", textContent: `현재 제목: ${snapshot.title || "없음"}` }),
+        el("p", { textContent: `제안 제목: ${result.title}` }));
       const applyTitle = el("button", { type: "button", textContent: "제목 적용" });
       applyTitle.addEventListener("click", () => { title.value = result.title; title.focus(); });
       const existing = new Set(result.existing_tags);
@@ -82,7 +82,9 @@ function postForm({ initial = {}, submitLabel, save, token }) {
           el("p", { textContent: `확인할 점: ${issue.reason}` }),
           el("p", { textContent: `수정 제안: ${issue.suggestion}` }))));
       suggestions.replaceChildren(el("h2", { textContent: "AI 제안 · 적용할 내용만 선택하세요" }),
-        proposedTitle, applyTitle,
+        titleCompare, applyTitle,
+        el("h3", { textContent: "태그 비교" }),
+        el("p", { className: "meta", textContent: `현재 태그: ${currentTags || "없음"}` }),
         el("p", { textContent: "추천 태그 (선택하면 저장 시 추가)" }), tagList,
         el("h3", { textContent: "내용 점검" }),
         result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." }));
@@ -142,22 +144,27 @@ function postForm({ initial = {}, submitLabel, save, token }) {
       submit.disabled = false;
     }
   });
-  return form;
+  const rail = el("aside", { className: "editor-rail side-rail", ariaLabel: "AI 작성 도우미" },
+    el("div", { className: "side-rail-scroll" },
+      el("h2", { textContent: "AI 작성 도우미" }),
+      el("p", { className: "meta", textContent: "작성 중 언제든 제안을 받아 원문과 나란히 비교하세요." }),
+      aiButton, aiStatus, suggestions));
+  return { form, rail, body };
 }
 
 export function renderNew(token) {
-  const form = postForm({
+  const { form, rail } = postForm({
     submitLabel: "저장",
     token,
     save: (values) => api("/api/posts", { method: "POST", body: JSON.stringify(values) }),
   });
-  app.replaceChildren(el("h1", { textContent: "글 작성" }), form);
+  app.replaceChildren(el("h1", { textContent: "글 작성" }), form, rail);
 }
 
 export async function renderEdit(id, token) {
   const post = await api(postUrl(id));
   if (!isCurrent(token)) return;
-  const form = postForm({
+  const { form, rail, body } = postForm({
     initial: post,
     submitLabel: "수정 저장",
     token,
@@ -166,5 +173,15 @@ export async function renderEdit(id, token) {
   app.replaceChildren(
     el("h1", { textContent: "글 수정" }),
     el("p", { className: "meta" }, el("a", { href: `#/posts/${encodeURIComponent(id)}`, textContent: "← 수정 취소하고 글로 돌아가기" })),
-    form);
+    form, rail);
+  const offset = takeEditPosition(id, body.value);
+  if (offset !== null) {
+    body.focus({ preventScroll: true });
+    body.setSelectionRange(offset, offset);
+    body.scrollIntoView({ block: "center" });
+    requestAnimationFrame(() => {
+      const line = body.value.slice(0, offset).split("\n").length - 1;
+      body.scrollTop = Math.max(0, line * parseFloat(getComputedStyle(body).lineHeight || "24") - body.clientHeight / 3);
+    });
+  }
 }

@@ -36,6 +36,8 @@ class Element {
   getAttribute(k) { return this.attrs[k] ?? null; }
   removeAttribute(k) { delete this.attrs[k]; }
   focus() { this.focused = true; }
+  setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+  scrollIntoView() { this.scrolledIntoView = true; }
   set innerHTML(html) {
     // 서버가 렌더링한 Markdown 결과의 mermaid 코드블록 모양만 흉내 낸다.
     this.children = [];
@@ -48,6 +50,7 @@ class Element {
     this.append(pre);
   }
   querySelectorAll(sel) {
+    if (sel === ".math") return all(this, (n) => (n.className || "").split(" ").includes("math"));
     assert.equal(sel, "pre > code.language-mermaid");
     return all(this, (n) => n.tag === "code" && n.className === "language-mermaid" && n.parentElement?.tag === "pre");
   }
@@ -82,7 +85,7 @@ const CSS_VARS = {
   "--bg": "#000000", "--surface": "#000000", "--text": "#ffffff", "--muted": "#c6c6c6",
 };
 
-async function setup(hash, { mermaid, confirm = () => true } = {}) {
+async function setup(hash, { mermaid, katex, confirm = () => true } = {}) {
   const root = new Element("main");
   const pending = [];
   const head = new Element("head");
@@ -96,6 +99,7 @@ async function setup(hash, { mermaid, confirm = () => true } = {}) {
     },
     location: { hash },
     window: { addEventListener() {} },
+    requestAnimationFrame: (callback) => callback(),
     fetch: (url, opts = {}) => new Promise((resolve) => pending.push({ url, opts, resolve })),
     FormData: FakeFormData,
     DOMParser: class { parseFromString(text) { return { querySelector: () => ({ text }) }; } },
@@ -105,8 +109,9 @@ async function setup(hash, { mermaid, confirm = () => true } = {}) {
     console, Date, encodeURIComponent, decodeURIComponent, encodeURI, Object,
   };
   if (mermaid) globals.mermaid = mermaid;
+  if (katex) globals.katex = katex;
   const { module } = await loadApp(globals);
-  return { root, pending, head, confirms, location: globals.location, module };
+  return { root, pending, head, confirms, location: globals.location, window: globals.window, module, globals };
 }
 const ok = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
 

@@ -2,6 +2,7 @@
 import re
 
 from markdown_it import MarkdownIt
+from mdit_py_plugins.dollarmath import dollarmath_plugin
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
@@ -63,6 +64,7 @@ def _aside_rule(state, startLine, endLine, silent):
 
 # js-default: 원문 HTML 비활성화(escape), javascript:/vbscript: 등 위험한 링크 차단
 _md = MarkdownIt("js-default", {"highlight": _highlight})
+_md.use(dollarmath_plugin, allow_labels=False, allow_digits=False)
 _md.block.ruler.before("fence", "aside", _aside_rule, {"alt": ["paragraph", "reference", "blockquote", "list"]})
 
 
