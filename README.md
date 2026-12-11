@@ -122,7 +122,15 @@ Markdown 본문을 표시한다. ```` ```mermaid ```` 코드블록은 다이어�
 
 <!-- 게시글/댓글 스키마, seed data 구성 -->
 
-1차 화면·데이터 구성은 [아키텍처 문서](docs/ARCHITECTURE.md)에 정리했다. 개발 중 변경 가능하며 아직 구현 전이다.
+1차 화면·데이터 구성과 **현재 구현된 소스 파일·클래스 관계**는 [아키텍처 문서](docs/ARCHITECTURE.md)에 정리했다. 데이터 형태는 개발 중 변경 가능하다. [기본 기능 실습 노트북](notebooks/basic_board.ipynb)은 입력 검사·Markdown·Flask API·이미지 업로드를 작은 셀로 확인한다. 기본 셀은 MongoDB 없이 실행되고, 마지막 DB 실습은 명시적으로 켜야 한다.
+
+노트북을 실행할 때는 저장소의 `.venv`에 `ipykernel`을 설치하고 커널로 등록한다. 노트북 실행 UI가 없다면 별도로 설치한다.
+
+```bash
+.venv/bin/pip install ipykernel jupyterlab
+.venv/bin/python -m ipykernel install --prefix .venv --name ai-board-assistant --display-name "Python (ai-board-assistant)"
+.venv/bin/jupyter lab notebooks/basic_board.ipynb
+```
 
 코드는 책임별로 나눈다(화면 → HTTP API → 검증·저장소 → MongoDB·파일).
 

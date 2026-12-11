@@ -1,6 +1,6 @@
 # 아키텍처
 
-> 상태: **화면·서버·게시판 DB 선택 확정**. 아래 데이터 형태는 **변경 가능한 1차안**이다. 서비스 방향은 [기획 문서](PLAN.md)의 AI 학습 노트 위키이며 이름은 미정이다. AI 관련 기술은 미정이다. 게시판 기본 뼈대(목록·상세·작성·댓글 API와 최소 화면)와 홈 그래프의 노트 점 탐색만 구현했다. AI 추천 연결선은 미구현이다. 기준: [과제 안내](ASSIGNMENT.md).
+> 상태: **화면·서버·게시판 DB 선택 확정**. 아래 데이터 형태는 **변경 가능한 1차안**이다. 서비스 방향은 [기획 문서](PLAN.md)의 AI 학습 노트 위키이며 이름은 미정이다. AI 관련 기술은 미정이다. 현재 게시글·note의 목록·상세·작성·수정·삭제 API와 화면, 이미지 업로드, Markdown 표시, 홈 그래프의 노트 점 탐색까지 구현했다. AI 추천 연결선은 미구현이다. 기준: [과제 안내](ASSIGNMENT.md).
 
 ## 1. 기술 선택
 
@@ -19,7 +19,49 @@ MongoDB 선택은 RAG의 필수 조건이 아니라, 게시판을 빠르게 만�
 
 이후 같은 게시판 데이터를 `키워드·관련 노트 제안`, `RAG 검색·답변`, `MCP tool`, `Agent`가 사용한다. AI 기능이 DB와 별도의 게시글 원본을 유지하지 않도록 한다. API 경로는 [과제 안내의 예시](ASSIGNMENT.md)를 바탕으로 구현 단계에서 정한다.
 
-## 3. 화면 구성 — 학습 노트 위키
+## 3. 현재 구현된 소스 구조
+
+아래는 **현재 코드**의 파일별 책임이다. 이후 RAG·MCP·Agent는 아직 이 구조에 포함되지 않는다.
+
+```text
+board/
+├── __init__.py                    Flask 앱 생성·설정·오류 응답·블루프린트 등록
+├── posts_api.py / uploads_api.py  게시글·이미지 HTTP API
+├── posts_validation.py           게시글·note 입력 검사
+├── posts_store.py                MongoDB 게시글·note 저장/조회·응답 직렬화
+├── rendering.py                  Markdown → HTML
+├── image_store.py                이미지 형식 검사·파일 저장
+└── static/
+    ├── index.html / style.css    화면 틀·스타일
+    └── js/
+        ├── main.js / view.js     해시 경로·화면 전환
+        ├── api.js / dom.js       fetch·DOM 공통 도구
+        ├── graph.js / posts.js   홈 그래프·목록·상세
+        └── editor.js / mermaid.js 작성·수정·이미지·다이어그램
+
+tests/                         Python API·모듈 시험 / Node 화면 시험
+```
+
+```mermaid
+flowchart LR
+    UI["브라우저 화면<br/>static/js/main.js"] --> V["graph.js · posts.js · editor.js"]
+    V --> APIJS["api.js · fetch"]
+    APIJS --> APP["Flask 앱<br/>board/__init__.py"]
+    APP --> PA["posts_api.py"]
+    APP --> UA["uploads_api.py"]
+    PA --> VAL["posts_validation.py"]
+    PA --> STORE["PostStore<br/>posts_store.py"]
+    STORE --> MDB[("MongoDB<br/>posts")]
+    STORE --> RENDER["rendering.py"]
+    UA --> IMAGE["ImageStore<br/>image_store.py"]
+    IMAGE --> DISK[("업로드 폴더")]
+```
+
+- **실제 클래스:** `PostStore`는 게시글 컬렉션을 받아 저장·조회하고, `ImageStore`는 업로드 폴더를 받아 이미지를 저장한다. `ValidationError`와 이미지 거절 예외는 오류를 구분하는 클래스다. 나머지 파일은 주로 함수와 Flask 블루프린트로 구성된다.
+- **데이터 흐름:** `posts_api`가 입력을 검사한 뒤 `PostStore`에 맡긴다. 상세 조회 때만 `rendering.py`가 Markdown을 HTML로 바꾼다. `uploads_api`는 `ImageStore`를 통해 파일을 저장하며 게시글 DB에는 이미지 자체가 아니라 본문의 경로만 남는다.
+- **따라 해보기:** [기본 기능 실습 노트북](../notebooks/basic_board.ipynb)은 작은 입력으로 검증·렌더링·API·이미지 경로를 관찰한다. 별도의 자동 회귀 시험은 `tests/`에 둔다.
+
+## 4. 화면 구성 — 학습 노트 위키
 
 홈 그래프에서 노트를 찾고 관련 글을 따라 읽는 흐름을 중심에 둔다. 과제의 게시판 목록·상세·작성 화면과 질문형 글 점검 흐름도 유지한다.
 
@@ -38,7 +80,7 @@ MongoDB 선택은 RAG의 필수 조건이 아니라, 게시판을 빠르게 만�
 - **AI로 점검:** 질문형 글 초안에서 유사 글·상세 정보를 조회한 뒤 중복 가능성, 개선 제목·태그, 관련 글, 새 글/기존 글 댓글 작성 제안을 표시한다. 저장 여부는 작성자가 결정한다.
 - **1차 제외:** 투표, 평판, 채택된 답변, 회원 계정. 댓글을 별도 답변 기능으로 늘리지 않는다.
 
-## 4. 게시글·댓글 데이터 형태
+## 5. 게시글·댓글 데이터 형태
 
 MongoDB `posts` 컬렉션의 게시글 문서에 댓글 배열을 포함한다. 학습 노트도 게시글로 저장한다.
 
@@ -57,7 +99,7 @@ MongoDB `posts` 컬렉션의 게시글 문서에 댓글 배열을 포함한다. 
 - **변경 가능:** 이 형태는 첫 구현 기준이지 최종 스키마가 아니다. 필요하면 필드를 추가하거나 댓글을 별도 컬렉션으로 옮길 수 있다.
 - **제외:** 본문 자동 재작성과 `.md` 파일 일괄 가져오기는 구현하지 않는다.
 
-## 5. 나중에 정할 것
+## 6. 나중에 정할 것
 
 1. LLM·embedding·벡터 검색 방식을 이후 선택한다.
 2. AI 추천 연결을 그래프에 바로 표시하는 동안, 이를 저장·갱신·수정하는 방식은 이후 정한다.
