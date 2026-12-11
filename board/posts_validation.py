@@ -3,7 +3,7 @@
 # 로그인 연결 전 작성자 기본값. 로그인을 붙이면 이 값 대신 세션 사용자 이름을 넣는 자리다.
 DEFAULT_AUTHOR = "unknown"
 
-LIMITS = {"title": 200, "body": 50000, "author": 50, "tag": 30, "tags": 10, "comment": 5000, "question": 1000}
+LIMITS = {"title": 200, "body": 50000, "author": 50, "tag": 30, "tags": 3, "comment": 5000, "question": 1000}
 
 POST_FIELDS = {"title", "body", "author", "tags"}
 COMMENT_FIELDS = {"author", "body"}

@@ -5,6 +5,7 @@ import uuid
 import pytest
 
 from board import create_app
+from board.posts_validation import ValidationError, validate_post, validate_post_update
 from board.rendering import render_markdown
 
 TEST_MONGO_URI = os.environ.get("TEST_MONGO_URI")
@@ -29,6 +30,15 @@ def new_post(client, **overrides):
 
 
 # --- MongoDB 없이 실행되는 테스트 ---
+def test_create_and_update_limit_tags_to_three():
+    payload = {"title": "제목", "body": "본문", "tags": ["a", "b", "c"]}
+    assert validate_post(payload)["tags"] == ["a", "b", "c"]
+    assert validate_post_update(payload)["tags"] == ["a", "b", "c"]
+    payload["tags"].append("d")
+    for validate in (validate_post, validate_post_update):
+        with pytest.raises(ValidationError, match="3개 이하"):
+            validate(payload)
+
 
 def test_markdown_escapes_raw_html_and_blocks_js_links():
     html = render_markdown('<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))')

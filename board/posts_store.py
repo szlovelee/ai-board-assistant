@@ -55,6 +55,10 @@ class PostStore:
     def __init__(self, collection):
         self._collection = collection
 
+    def list_tags(self):
+        """현재 저장된 글의 고유 태그. 별도의 태그 레코드는 만들지 않는다."""
+        return sorted(set(self._collection.distinct("tags")))
+
     def list_summaries(self):
         # shortcut: 페이지네이션 없음, 게시글이 수백 개를 넘으면 limit/skip 추가
         docs = self._collection.find({}, {"body": 0}).sort([("created_at", -1), ("_id", -1)])

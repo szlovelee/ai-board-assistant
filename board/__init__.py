@@ -7,6 +7,8 @@ from pymongo.errors import PyMongoError
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from .image_store import ImageStore
+from .editor_ai import EditorSuggester
+from .editor_ai_api import bp as editor_ai_bp
 from .posts_api import bp as posts_bp
 from .posts_store import PostStore
 from .rag_answer import GeminiChat, RagAnswerer
@@ -53,6 +55,8 @@ def create_app(config=None):
         app.extensions["rag_sync"] = RagSync(app.extensions["post_store"], rag_index)
         if chat is not None:
             app.extensions["rag_answerer"] = RagAnswerer(rag_index, chat, app.config["RAG_MIN_SCORE"])
+    if chat is not None:
+        app.extensions["editor_suggester"] = EditorSuggester(chat)
 
     @app.cli.command("rag-reindex")
     def rag_reindex():
@@ -65,6 +69,7 @@ def create_app(config=None):
     app.register_blueprint(posts_bp)
     app.register_blueprint(uploads_bp)
     app.register_blueprint(rag_bp)
+    app.register_blueprint(editor_ai_bp)
 
     @app.get("/")
     def index():

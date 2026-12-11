@@ -20,20 +20,79 @@ function postForm({ initial = {}, submitLabel, save, token }) {
   const status = el("p", { className: "error", role: "alert" });
   const uploadStatus = el("p", { className: "upload-status", role: "status" });
   const body = el("textarea", { id: "p-body", name: "body", required: true, maxLength: 50000, rows: 14, value: initial.body ?? "" });
+  const title = el("input", { id: "p-title", name: "title", required: true, maxLength: 200, value: initial.title ?? "" });
+  const tagInput = el("input", { id: "p-tags", name: "tags", value: initialTags });
+  const aiButton = el("button", { type: "button", className: "editor-ai-button", textContent: "AI 제안 받기" });
+  const aiStatus = el("p", { className: "editor-ai-status", role: "status" });
+  const suggestions = el("section", { className: "editor-suggestions", "ariaLabel": "AI 제안" });
+  const selectedTags = new Set();
   const image = el("input", { id: "p-image", type: "file", accept: "image/png,image/jpeg,image/gif,image/webp" });
   const submit = el("button", { type: "submit", className: "editor-save", textContent: submitLabel });
   const form = el("form", { className: "editor-form" },
     el("label", { htmlFor: "p-title", textContent: "제목" }),
-    el("input", { id: "p-title", name: "title", required: true, maxLength: 200, value: initial.title ?? "" }),
-    el("label", { htmlFor: "p-tags", textContent: "태그 (쉼표로 구분)" }),
-    el("input", { id: "p-tags", name: "tags", value: initialTags }),
+    title,
+    el("label", { htmlFor: "p-tags", textContent: "태그 (최대 3개, 쉼표로 구분)" }),
+    tagInput,
     el("label", { htmlFor: "p-body", textContent: "본문 (Markdown)" }),
     body,
+    aiButton,
+    aiStatus,
+    suggestions,
     el("label", { htmlFor: "p-image", textContent: "이미지 첨부 (PNG·JPEG·GIF·WebP, 5MB 이하 — 본문 커서 위치에 삽입)" }),
     image,
     uploadStatus,
     submit,
     status);
+
+  aiButton.addEventListener("click", async () => {
+    if (!body.value.trim()) {
+      aiStatus.textContent = "AI 제안을 받으려면 본문을 먼저 입력해 주세요.";
+      return;
+    }
+    const snapshot = { title: title.value, body: body.value };
+    aiButton.disabled = true;
+    aiStatus.textContent = "제안을 만드는 중…";
+    suggestions.replaceChildren();
+    selectedTags.clear();
+    try {
+      const result = await api("/api/editor/suggest", { method: "POST", body: JSON.stringify(snapshot) });
+      if (!isCurrent(token)) return;
+      if (title.value !== snapshot.title || body.value !== snapshot.body) {
+        aiStatus.textContent = "초안이 바뀌었습니다. 최신 내용으로 다시 제안을 받아 주세요.";
+        return;
+      }
+      const proposedTitle = el("p", { textContent: `제안 제목: ${result.title}` });
+      const applyTitle = el("button", { type: "button", textContent: "제목 적용" });
+      applyTitle.addEventListener("click", () => { title.value = result.title; title.focus(); });
+      const existing = new Set(result.existing_tags);
+      const tagList = el("div", { className: "editor-tag-options" });
+      for (const tag of result.tags) {
+        const option = el("button", { type: "button", className: "suggested-tag", textContent: tag,
+          ariaPressed: "false", title: existing.has(tag) ? "기존 태그" : "새 태그" });
+        option.addEventListener("click", () => {
+          if (selectedTags.has(tag)) selectedTags.delete(tag);
+          else selectedTags.add(tag);
+          option.ariaPressed = String(selectedTags.has(tag));
+        });
+        tagList.append(el("span", { className: "editor-tag-option" }, option,
+          el("span", { className: "meta", textContent: existing.has(tag) ? "기존 태그" : "새 태그" })));
+      }
+      const issues = el("ul", { className: "editor-issues" }, ...result.issues.map((issue) =>
+        el("li", {}, el("strong", { textContent: issue.excerpt }),
+          el("p", { textContent: `확인할 점: ${issue.reason}` }),
+          el("p", { textContent: `수정 제안: ${issue.suggestion}` }))));
+      suggestions.replaceChildren(el("h2", { textContent: "AI 제안 · 적용할 내용만 선택하세요" }),
+        proposedTitle, applyTitle,
+        el("p", { textContent: "추천 태그 (선택하면 저장 시 추가)" }), tagList,
+        el("h3", { textContent: "내용 점검" }),
+        result.issues.length ? issues : el("p", { textContent: "지적한 내용이 없습니다. AI의 검토가 정확성을 보장하지는 않습니다." }));
+      aiStatus.textContent = "제안을 확인하고 제목·태그·본문을 직접 결정해 주세요. 내용은 자동 수정되지 않습니다.";
+    } catch (err) {
+      if (isCurrent(token)) aiStatus.textContent = err.message;
+    } finally {
+      aiButton.disabled = false;
+    }
+  });
 
   let uploading = false;
   image.addEventListener("change", async () => {
@@ -72,6 +131,7 @@ function postForm({ initial = {}, submitLabel, save, token }) {
     // 태그 입력을 그대로 두면 원래 배열을 보낸다: 쉼표가 든 기존 태그(예: "C,C++")가 쪼개지지 않는다.
     values.tags = values.tags === initialTags ? (initial.tags ?? [])
       : values.tags.split(",").map((t) => t.trim()).filter(Boolean);
+    values.tags = [...new Set([...values.tags, ...selectedTags])];
     submit.disabled = true;
     try {
       const post = await save(values);
