@@ -82,6 +82,7 @@
   --graph-bg: var(--color-void-black);
   --graph-dot: var(--color-pale-mist);
   --graph-label: var(--color-ghost-white);
+  --graph-link: var(--color-node-left);
   --page-width: 54rem;
   --reading-width: 42rem;
   --rail-width: 20rem;
@@ -121,19 +122,24 @@ main[data-view="edit"] > .editor-rail, main[data-view="new"] > .editor-rail { gr
 .side-rail .assistant-form label { margin-top: 20px; }
 .side-rail .assistant-result { margin-top: 24px; }
 .side-rail .assistant-sources a { padding: 9px 0; font-size: 12px; }
-main[data-view="graph"] { max-width: none; margin: 0; padding: 0 clamp(20px, 4vw, 72px); }
-.home-stage { display: grid; grid-template-columns: minmax(18rem, 42%) minmax(0, 58%); align-items: stretch; max-width: 1500px; min-height: calc(100vh - var(--header-height)); margin: 0 auto; }
+main[data-view="graph"] { max-width: none; height: calc(100dvh - var(--header-height)); margin: 0; padding: 0 clamp(20px, 4vw, 72px); }
+html:has(main[data-view="graph"]) { overflow: hidden; } /* 홈만 페이지 스크롤 대신 그래프 확대·축소 */
+.home-stage { display: grid; grid-template-columns: minmax(18rem, 42%) minmax(0, 58%); align-items: stretch; max-width: 1500px; height: 100%; margin: 0 auto; }
+/* 쌓임 순서: 후광(-1) < 그래프 층(0) < 왼쪽 콘텐츠·안내(1) < 헤더(10). 빈 곳 클릭은 그래프 점으로 통과한다. */
+.home-left { position: relative; z-index: 1; }
+.home-left, .home-visual { pointer-events: none; }
+.home-left > *, .graph-meta { pointer-events: auto; }
 .home-left { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; padding: 64px clamp(24px, 4vw, 72px); }
-.home-visual { position: relative; display: grid; align-items: center; min-width: 0; min-height: 36rem; isolation: isolate; }
+.home-visual { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
 .home-visual::before { position: absolute; z-index: -1; inset: 6% 0; border-radius: 50%; background: radial-gradient(ellipse at center, var(--color-cosmos-halo) 0%, transparent 68%); content: ""; pointer-events: none; }
 .graph-intro { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; max-width: 32rem; font-family: var(--font-ui); }
 .graph-intro p { margin: 0; }
 .home-title { margin: 0; font-family: var(--font-display); font-size: clamp(48px, 6vw, 88px); font-weight: 400; line-height: 1.1; }
 .home-note { color: var(--muted); font-size: 13px; font-weight: 200; }
-.graph-meta { position: absolute; z-index: 1; top: clamp(32px, 8vh, 84px); right: 28px; color: var(--muted); font: 200 12px/1.6 var(--font-ui); text-align: right; }
+.graph-meta { position: relative; z-index: 1; justify-self: end; margin: clamp(32px, 8vh, 84px) 28px 0; color: var(--muted); font: 200 12px/1.6 var(--font-ui); text-align: right; }
 .graph-meta p { margin: 0; }
 .graph-count { color: var(--text); }
-.graph-meta .graph-help { margin-top: 4px; }
+.graph-meta .graph-help, .graph-meta .graph-link-note { margin-top: 4px; }
 .home-create { display: inline-flex; align-items: center; gap: 8px; margin-top: 42px; padding: 8px 18px; border: 1px solid var(--color-fog); border-radius: 2px; color: var(--text); font: 500 13px/1.5 var(--font-ui); text-decoration: none; transition: background-color .25s ease, border-color .25s ease; }
 .home-create-icon { position: relative; display: inline-block; flex: none; width: 18px; height: 18px; }
 .home-create-icon::before, .home-create-icon::after { position: absolute; top: 50%; left: 50%; border-radius: 999px; background: currentColor; content: ""; transform: translate(-50%, -50%); }
@@ -283,10 +289,15 @@ main[data-view="detail"] .notes .note-edit-actions button { margin: 16px 0 0; }
 .assistant-sources { list-style: none; margin: 0; padding: 0; }
 .assistant-sources a { display: block; padding: 12px 18px; border-radius: var(--radius-md); color: var(--text); font: 500 14px/1.5 var(--font-ui); text-decoration: none; transition: background-color .25s ease; }
 .assistant-sources a:hover, .assistant-sources a:focus-visible { background: var(--surface-row-hover); }
-.graph { min-height: 36rem; display: grid; align-items: center; padding: 28px; }
-.graph-area { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); grid-auto-rows: 6rem; align-content: center; justify-items: center; align-items: center; min-height: 18rem; list-style: none; margin: 0; padding: 0; }
-.graph-area li { transform: translate(calc(var(--dx) * .7rem), calc(var(--dy) * 1.2rem)); }
-.node { --node-position: 50%; --node-accent: color-mix(in srgb, var(--color-node-left), var(--color-node-right) var(--node-position)); --node-accent-soft: color-mix(in srgb, var(--node-accent) 42%, transparent); display: flex; flex-direction: column; align-items: center; width: 6.5rem; color: var(--graph-label); text-decoration: none; font: 400 12px/1.5 var(--font-ui); text-align: center; border-radius: 5px; }
+.graph { position: relative; min-height: 0; padding: 28px; }
+.graph-fit { width: 100%; height: 100%; }
+.graph-canvas { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; } /* 화면 전체에 그리고 가장자리에서만 잘린다 */
+.graph-canvas .node { pointer-events: auto; }
+.graph-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.graph-links line { stroke: var(--graph-link); stroke-width: 1; stroke-linecap: round; }
+.graph-area { position: absolute; inset: 0; list-style: none; margin: 0; padding: 0; }
+.graph-area li { position: absolute; transform: translate(-50%, -8px); } /* 점(16px) 중심이 배치 좌표에 온다 */
+.node { --node-position: 50%; --node-accent: color-mix(in srgb, var(--color-node-left), var(--color-node-right) var(--node-position)); --node-accent-soft: color-mix(in srgb, var(--node-accent) 42%, transparent); display: flex; flex-direction: column; align-items: center; width: 6.5rem; color: var(--graph-label); text-decoration: none; font: 400 10px/1.5 var(--font-ui); text-align: center; border-radius: 5px; }
 .node .dot { width: 16px; height: 16px; border: 1px solid var(--graph-dot); border-radius: 50%; background: transparent; box-shadow: none; transition: border-color .3s ease, transform .3s ease, box-shadow .3s ease, background .3s ease; }
 .node .label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 6px; overflow-wrap: anywhere; transition: color .3s ease, text-shadow .3s ease; }
 .node:hover .dot, .node:focus-visible .dot { transform: scale(1.25); border-color: var(--node-accent); background: radial-gradient(circle at center, var(--color-ghost-white) 0%, var(--color-ghost-white) 52%, color-mix(in srgb, var(--color-ghost-white) 55%, var(--node-accent)) 72%, var(--node-accent) 90%, transparent 100%); box-shadow: 0 0 7px 2px var(--node-accent-soft), 0 0 22px 6px var(--node-accent-soft); }
@@ -304,9 +315,8 @@ main[data-view="detail"] .notes .note-edit-actions button { margin: 16px 0 0; }
   main[data-view="edit"] > .editor-form { grid-row: 4; }
   main[data-view="new"] > .editor-rail { grid-row: 2; }
   main[data-view="new"] > .editor-form { grid-row: 3; }
-  .home-stage { grid-template-columns: 1fr; min-height: 0; }
-  .home-left { padding: 64px 24px 20px; }
-  .home-visual { min-height: 32rem; }
+  .home-stage { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .home-left { padding: 40px 24px 12px; }
 }
 @media (max-width: 720px) {
   :root { --card-pad: 18px; --header-height: 102px; }
@@ -315,11 +325,9 @@ main[data-view="detail"] .notes .note-edit-actions button { margin: 16px 0 0; }
   input, textarea { font-size: 16px; }
   main { margin: 28px auto; padding: 0 16px; }
   main[data-view="graph"] { margin: 0; padding: 0 16px; }
-  .home-stage { grid-template-columns: 1fr; min-height: 0; }
-  .home-left { padding: 56px 16px 20px; }
-  .home-visual { min-height: 24rem; }
-  .graph-meta { top: 12px; right: 12px; }
-  .graph { min-height: 24rem; padding: 12px; }
+  .home-left { padding: 28px 16px 8px; }
+  .graph-meta { margin: 8px 12px 0; }
+  .graph { padding: 12px; }
   h1 { font-size: 1.3rem; }
 }
 @media (prefers-reduced-motion: reduce) {

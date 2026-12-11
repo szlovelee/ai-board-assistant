@@ -78,6 +78,11 @@ class RagIndex:
     def delete_post(self, post_id):
         self.collection.delete(where={"post_id": post_id})
 
+    def body_vectors(self):
+        """저장된 본문 조각 벡터 [(post_id, kind, 벡터)]. embedding을 새로 만들지 않는다."""
+        got = self.collection.get(where={"kind": "body"}, include=["embeddings", "metadatas"])
+        return [(m["post_id"], m["kind"], v) for v, m in zip(got["embeddings"], got["metadatas"])]
+
     def search(self, question, k):
         """질문과 가까운 조각 k개(점수 높은 순). 점수 = 1 - cosine 거리."""
         got = self.collection.query(query_embeddings=[self._embed.query(question)], n_results=k,

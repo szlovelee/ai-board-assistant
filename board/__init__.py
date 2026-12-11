@@ -9,6 +9,7 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from .image_store import ImageStore
 from .editor_ai import EditorSuggester
 from .editor_ai_api import bp as editor_ai_bp
+from .graph_api import bp as graph_bp
 from .posts_api import bp as posts_bp
 from .posts_store import PostStore
 from .rag_answer import GeminiChat, RagAnswerer
@@ -78,6 +79,7 @@ def create_app(config=None):
     app.register_blueprint(uploads_bp)
     app.register_blueprint(rag_bp)
     app.register_blueprint(editor_ai_bp)
+    app.register_blueprint(graph_bp)
 
     @app.get("/")
     def index():

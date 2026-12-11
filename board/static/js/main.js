@@ -2,13 +2,12 @@
 import { assistantWidget, renderAssistant } from "./assistant.js";
 import { app, showError } from "./dom.js";
 import { renderEdit, renderNew } from "./editor.js";
-import { renderGraph, stopGraphObservation } from "./graph.js";
+import { renderGraph } from "./graph.js";
 import { renderDetail, renderList } from "./posts.js";
 import { isCurrent, nextView } from "./view.js";
 
 export async function route() {
   const token = nextView();
-  stopGraphObservation();
   const hash = location.hash || "#/";
   const detail = hash.match(/^#\/posts\/([^/]+)$/);
   const edit = hash.match(/^#\/posts\/([^/]+)\/edit$/);

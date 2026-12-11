@@ -98,3 +98,30 @@ def test_header_gradient_is_opaque_at_top_and_transparent_at_bottom():
     assert vars_["--surface-header-mid"] == "#000000B2"
     assert re.search(r"header\s*{[^}]*background:\s*linear-gradient\(180deg, var\(--surface-header-top\) 0%, "
                      r"var\(--surface-header-mid\) 52%, transparent 100%\)", CSS)
+
+
+def test_page_scroll_is_locked_only_on_home_graph():
+    assert re.search(r'html:has\(main\[data-view="graph"\]\)\s*{[^}]*overflow:\s*hidden', CSS)
+    assert re.search(r'main\[data-view="graph"\]\s*{[^}]*height:\s*calc\(100dvh - var\(--header-height\)\)', CSS)
+    # 다른 화면의 스크롤을 막는 전역 규칙은 없다
+    assert not re.search(r"(^|})\s*(html|body)\s*{[^}]*overflow(-y)?:\s*hidden", CSS)
+
+
+
+def test_home_graph_layer_fills_viewport_behind_left_content_and_header():
+    canvas = re.search(r"\.graph-canvas\s*{([^}]*)}", CSS).group(1)
+    assert re.search(r"position:\s*fixed", canvas) and re.search(r"inset:\s*0", canvas)  # 화면 가장자리에서만 잘린다
+    assert re.search(r"pointer-events:\s*none", canvas)  # 빈 곳은 클릭을 가로채지 않는다
+    assert re.search(r"\.graph-canvas \.node\s*{[^}]*pointer-events:\s*auto", CSS)
+    z = lambda sel: int(re.search(r"z-index:\s*(-?\d+)", re.search(r"(?m)^" + sel + r"\s*{([^}]*)}", CSS).group(1)).group(1))
+    layer = z(r"\.graph-canvas")
+    # 후광 < 그래프 층 < 왼쪽 콘텐츠·안내 < 헤더
+    assert z(r"\.home-visual::before") < layer < z(r"\.home-left") < z("header")
+    assert layer < z(r"\.graph-meta")
+    visual = re.search(r"(?m)^\.home-visual\s*{([^}]*)}", CSS).group(1)
+    assert "isolation" not in visual and "z-index" not in visual  # 자체 쌓임 맥락이 생기면 후광이 그래프를 덮는다
+
+
+def test_graph_node_label_font_is_10px():
+    rule = re.search(r"(?m)^\.node\s*{([^}]*)}", CSS).group(1)
+    assert re.search(r"font:\s*400 10px/1\.5 var\(--font-ui\)", rule)
