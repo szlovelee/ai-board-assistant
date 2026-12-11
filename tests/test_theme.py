@@ -80,3 +80,13 @@ def test_local_pretendard_and_shape_rules():
     assert re.search(r"body\s*{[^}]*font:\s*200\s+13px/1\.88\s+var\(--font-prose\)", CSS)
     assert re.search(r"input, textarea\s*{[^}]*font:\s*200\s+13px/1\.5\s+var\(--font-prose\)", CSS)
     assert re.search(r"header nav a\s*{[^}]*border-radius:\s*2px", CSS)
+
+
+def test_home_title_uses_local_bodoni_moda_sc():
+    fonts = Path(__file__).resolve().parents[1] / "board" / "static" / "fonts"
+    path = fonts / "BodoniModaSC-Latin.woff2"
+    assert path.is_file() and path.read_bytes()[:4] == b"wOF2"
+    assert (fonts / "BodoniModaSC-OFL.txt").is_file()
+    assert re.search(r"@font-face\s*{[^}]*font-family:\s*'Bodoni Moda SC'[^}]*/static/fonts/BodoniModaSC-Latin\.woff2", CSS)
+    assert root_vars()["--font-display"].startswith("'Bodoni Moda SC'")
+    assert re.search(r"\.home-title\s*{[^}]*font-family:\s*var\(--font-display\)", CSS)

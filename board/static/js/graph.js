@@ -33,7 +33,7 @@ export async function renderGraph(token) {
   const { posts } = await api("/api/posts");
   if (!isCurrent(token)) return;
   const intro = el("div", { className: "graph-intro" },
-    el("h1", { className: "home-title", textContent: "Notes" }),
+    el("h1", { className: "home-title", textContent: "Note it. Own it." }),
     el("p", { className: "home-note", textContent: "임시 화면입니다." }));
   const graphMeta = el("div", { className: "graph-meta" },
     el("p", { className: "graph-count", textContent: `노트 ${posts.length}개` }),

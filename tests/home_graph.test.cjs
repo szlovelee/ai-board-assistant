@@ -79,7 +79,7 @@ async function renderHome(posts) {
 test("글 0개: 점 없이 빈 상태와 작성 링크를 보여 준다", async () => {
   const { root } = await renderHome([]);
   assert.equal(byClass(root, "node").length, 0);
-  assert.equal(byClass(root, "home-title")[0].textContent, "Notes");
+  assert.equal(byClass(root, "home-title")[0].textContent, "Note it. Own it.");
   assert.equal(byClass(root, "home-note")[0].textContent, "임시 화면입니다.");
   assert.equal(byClass(root, "graph-meta")[0].className, "graph-meta");
   assert.equal(byClass(root, "graph-count")[0].textContent, "노트 0개");
@@ -145,7 +145,7 @@ test("제목의 HTML은 해석하지 않고 글자로 넣는다", async () => {
 test("홈 그래프는 별도 그래프 제목과 연결선 안내 없이 점만 보여 준다", async () => {
   const { root } = await renderHome([post(1), post(2)]);
   assert.equal(all(root, (n) => ["svg", "line", "path"].includes(n.tag)).length, 0);
-  assert.equal(all(root, (n) => n.tag === "h1")[0].textContent, "Notes");
+  assert.equal(all(root, (n) => n.tag === "h1")[0].textContent, "Note it. Own it.");
   assert.doesNotMatch(text(root), /선이 없습니다/);
   assert.equal(byClass(root, "graph").length, 1);
 });
