@@ -1,13 +1,14 @@
-"""MCP 도구 본체(SDK를 모른다). 세 도구 모두 실행 중인 게시판 서버의 HTTP 경로만 부른다.
+"""MCP 도구 본체(SDK를 모른다). 실행 중인 게시판 서버의 HTTP 경로만 부른다.
 
-- save_markdown_note: Markdown 한 건을 웹과 같은 경로로 저장(아래 흐름).
+- save_markdown_note: 클라이언트가 정한 제목·Page Flags와 Markdown 한 건을 웹과 같은 경로로 저장(아래 흐름).
+- list_page_flags: 저장된 Page Flags 이름만 조회(GET /api/posts/tags, 읽기 전용).
 - search_notes: 키워드·Page Flags·기간으로 Notebook 찾기(GET /api/posts/search, 읽기 전용).
 - get_study_status: Page Flags별·Notebook별 학습 상태(GET /api/study/status)와, 고른 Notebook이면 구간 이해도·Sticky Memo 발췌
   (GET /api/study/concepts/{id}, /api/posts/{id})와 서버 AI 내용 요약(POST /api/study/concepts/{id}/summary). 저장하지 않는다.
 
 save_markdown_note 흐름:
 
-흐름: POST /api/editor/suggest(웹 새 글 'AI 점검'과 같은 제목·태그·구간 제목) → POST /api/posts(웹 '최종 저장'과 같은
+흐름: MCP 호스트가 제안한 제목·Page Flags를 입력받아 POST /api/posts(웹 '최종 저장'과 같은
 posts_service.create_post → RagSync 즉시 색인) → GET /api/rag/posts/{id}(현재 내용의 색인 여부) → GET /api/graph/posts/{id}/links(새 글의 간선).
 MCP 프로세스는 Mongo·Chroma·Gemini를 직접 열지 않는다(ARCHITECTURE 6장: 별도 프로세스가 같은 Chroma 폴더를 열지 않는다).
 
@@ -24,7 +25,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote, urlencode, urlsplit
 
-from .posts_validation import LIMITS, SEARCH_MAX_RESULTS, ValidationError, validate_search
+from .posts_validation import SEARCH_MAX_RESULTS, ValidationError, validate_post, validate_search
 
 log = logging.getLogger("board.mcp")
 TOOL = "save_markdown_note"
@@ -115,6 +116,22 @@ def _read(client, path, tool, started, failed_code, method="GET"):
     if status != 200 or not isinstance(data, dict):
         return None, _error(failed_code, _message(data, f"게시판 서버 요청이 실패했습니다(HTTP {status})."), started, tool)
     return data, None
+
+
+FLAGS_TOOL = "list_page_flags"
+
+
+def list_page_flags(client):
+    """저장 전 기존 이름을 확인하도록 현재 Page Flags 목록만 돌려준다. AI는 부르지 않는다."""
+    started = time.monotonic()
+    data, failed = _read(client, "/api/posts/tags", FLAGS_TOOL, started, "flags_failed")
+    if failed:
+        return failed
+    names = data.get("page_flags")
+    if not isinstance(names, list) or any(not isinstance(name, str) for name in names):
+        return _error("flags_failed", "Page Flags 목록 응답 형식이 올바르지 않습니다.", started, FLAGS_TOOL)
+    log.info("tool=%s status=ok flags=%d ms=%d", FLAGS_TOOL, len(names), (time.monotonic() - started) * 1000)
+    return {"ok": True, "page_flags": names}
 
 
 SEARCH_TOOL, SEARCH_DEFAULT = "search_notes", 10
@@ -305,27 +322,17 @@ def summarize_note(client, notebook_id):
             "sticky_memo_summary": memos, "sticky_memo_count": count}
 
 
-def save_markdown_note(client, markdown):
+def save_markdown_note(client, markdown, title, page_flags):
     started = time.monotonic()
-    if not isinstance(markdown, str) or not markdown.strip() or len(markdown) > LIMITS["body"]:
-        return _error("invalid_input", f"markdown은 비어 있지 않은 {LIMITS['body']}자 이하 문자열이어야 합니다.", started)
-
-    # 1) 웹 새 글의 'AI 점검'과 같은 요청. 저장하지 않으므로 실패·시간 초과면 그냥 멈춘다.
     try:
-        status, suggested = client.request("POST", "/api/editor/suggest", {"body": markdown})
-    except BoardUnavailable:
-        return _error("server_unavailable", f"게시판 서버({client.base})에 연결할 수 없습니다. 서버를 켠 뒤 다시 시도해 주세요. "
-                      "저장하지 않았습니다.", started)
-    except (BoardTimeout, BoardNoResponse):
-        return _error("timeout", "AI 제목·Page Flags 응답을 받지 못했습니다. 저장하지 않았습니다.", started)
-    if status != 200 or not isinstance(suggested, dict):
-        code = "invalid_input" if status in (400, 413) else "suggest_failed"
-        return _error(code, _message(suggested, f"AI 제목·Page Flags를 만들지 못했습니다(HTTP {status}).") + " 저장하지 않았습니다.",
-                      started)
+        fields = validate_post({"title": title, "body": markdown, "tags": page_flags})
+    except ValidationError as exc:
+        return _error("invalid_input", str(exc), started)
+    if not fields["tags"]:
+        return _error("invalid_input", "Page Flags를 1~3개 추천해 주세요.", started)
 
-    # 2) 웹 '최종 저장'과 같은 요청: 서버의 create_post가 저장하고 같은 프로세스의 RagSync가 바로 색인한다.
-    data = {"title": suggested["title"], "body": markdown, "tags": suggested["tags"],
-            "section_titles": {s["hash"]: s["title"] for s in suggested.get("sections", [])}}
+    # 웹 '최종 저장'과 같은 요청: 서버의 create_post가 저장하고 같은 프로세스의 RagSync가 바로 색인한다.
+    data = {"title": fields["title"], "body": fields["body"], "tags": fields["tags"]}
     try:
         status, post = client.request("POST", "/api/posts", data)
     except BoardUnavailable:
@@ -338,7 +345,7 @@ def save_markdown_note(client, markdown):
         code = "invalid_input" if status in (400, 413) else "save_failed"
         return _error(code, _message(post, f"글을 저장하지 못했습니다(HTTP {status})."), started)
 
-    # 3) 저장은 끝났다. 색인·간선 확인 실패는 저장 결과를 바꾸지 않고 '모름'으로 알린다(웹 저장과 같은 계약).
+    # 저장은 끝났다. 색인·간선 확인 실패는 저장 결과를 바꾸지 않고 '모름'으로 알린다(웹 저장과 같은 계약).
     index, links, min_score = _index_status(client, post["id"]), None, None
     try:
         status, graph = client.request("GET", f"/api/graph/posts/{quote(post['id'], safe='')}/links")

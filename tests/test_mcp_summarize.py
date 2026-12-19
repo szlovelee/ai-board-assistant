@@ -28,7 +28,7 @@ def test_summarize_note_over_protocol_returns_both_summaries_and_logs_without_co
             tools, (result,) = call(BoardClient(stub.base), "summarize_note", {"notebook_id": A})
     finally:
         stub.close()
-    assert {t.name for t in tools} == {"save_markdown_note", "search_notes", "get_study_status", "summarize_note"}
+    assert {t.name for t in tools} == {"save_markdown_note", "list_page_flags", "search_notes", "get_study_status", "summarize_note"}
     assert next(t for t in tools if t.name == "summarize_note").inputSchema["required"] == ["notebook_id"]
     assert result.isError is False
     assert json.loads(result.content[0].text) == {

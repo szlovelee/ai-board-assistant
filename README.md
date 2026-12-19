@@ -86,9 +86,9 @@ flowchart LR
 
 ### MCP · 같은 노트를 도구로 사용하기
 
-- **적용 분야:** 외부 AI 호스트에 Notebook 저장(`save_markdown_note`), 검색(`search_notes`), 학습 상태 조회(`get_study_status`), 본문·Sticky Memo 요약(`summarize_note`) 도구를 제공한다.
+- **적용 분야:** 외부 AI 호스트에 기존 Page Flags 조회(`list_page_flags`), Notebook 저장(`save_markdown_note`), 검색(`search_notes`), 학습 상태 조회(`get_study_status`), 본문·Sticky Memo 요약(`summarize_note`) 도구를 제공한다.
 - **선택 이유:** AI가 노트를 활용할 때 화면 동작을 흉내 내거나 별도 DB 로직을 중복 구현하지 않도록 게시판 기능을 명시적인 입력·결과를 가진 도구로 노출한다.
-- **적용 방법:** 별도 MCP 서버가 표준 입출력으로 호출을 받고, 입력 검증·오류·호출 로그를 거쳐 로컬 Flask HTTP API를 호출한다. 도구 요청·응답은 로컬 테스트로 확인했지만 **외부 MCP 호스트 연결은 확인하지 않았다.**
+- **적용 방법:** 외부 MCP 클라이언트 에이전트가 Markdown을 읽고 `list_page_flags()`로 서버의 현재 이름을 조회한다. 본문에 맞는 기존 Page Flags를 우선 고르고, 부족하거나 맞는 이름이 없으면 새 이름을 만든 뒤 제목과 함께 `save_markdown_note(markdown, title, page_flags)`에 넘긴다. MCP 서버는 이 값을 검증해 로컬 Flask 저장 API로 보내며 서버 AI 제안 API는 부르지 않는다. 저장 후 RAG 색인·그래프 조회는 앱 서버가 처리한다. 도구 요청·응답은 로컬 테스트로 확인했지만 **외부 MCP 호스트 연결은 확인하지 않았다.**
 
 ### Agent · 무엇을 다시 공부할지 판단하기
 

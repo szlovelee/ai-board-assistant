@@ -98,6 +98,15 @@ def test_create_then_list_and_detail(client):
 
 
 @needs_mongo
+def test_list_page_flags_returns_current_distinct_names(client):
+    new_post(client, tags=["Redis", "TTL"])
+    new_post(client, tags=["TTL", "Cache"])
+    response = client.get("/api/posts/tags")
+    assert response.status_code == 200
+    assert response.get_json() == {"page_flags": ["Cache", "Redis", "TTL"]}
+
+
+@needs_mongo
 def test_list_is_newest_first(client):
     first = new_post(client, title="첫 글").get_json()
     second = new_post(client, title="둘째 글").get_json()

@@ -30,6 +30,13 @@ INSTRUCTION = (
     "그 댓글 내용을 나타내는 새 구간 제목을 title에 넣어라. sections와 comments는 없으면 빈 배열이다."
 )
 
+TAG_INSTRUCTION = (
+    '기술 노트의 Page Flags를 만든다. 아래 본문에 명시된 주제를 가장 잘 나타내는 새 태그 1~3개를 생성하라. '
+    '기존 태그 목록을 고려하지 마라. JSON만 반환: {"tags":[{"name":"","evidence":""}]}. '
+    'evidence는 태그 개념이 나타나는 본문 원문 연속 구절이다. '
+    '본문에 기술 주제가 전혀 없을 때만 tags를 비워라.'
+)
+
 
 def _plain(text):
     """excerpt 위치 확인용: 강조·코드 표시(`*`, `_`, `~~`, `` ` ``)를 지우고 공백 덩어리를 공백 하나로 줄인다.
@@ -41,6 +48,17 @@ def _plain(text):
 
 def _label(value, limit):
     return value.strip() if isinstance(value, str) and value.strip() and "\n" not in value and len(value.strip()) <= limit else None
+
+
+def _validated_tags(tags, body):
+    if not isinstance(tags, list) or len(tags) > LIMITS["tags"] or any(
+        not isinstance(tag, dict) or set(tag) != {"name", "evidence"}
+        or not isinstance(tag["name"], str) or not tag["name"].strip() or len(tag["name"].strip()) > LIMITS["tag"]
+        or not isinstance(tag["evidence"], str) for tag in tags
+    ):
+        raise ValueError("invalid tags")
+    # 본문에서 근거를 대지 못한 태그는 빼고, 나머지 제안은 살린다.
+    return [tag for tag in tags if _plain(tag["evidence"]) and _plain(tag["evidence"]) in _plain(body)]
 
 
 def _section_suggestions(result, sections, headings, comments):
@@ -123,16 +141,7 @@ class EditorSuggester:
             suggested_title = result["title"]
             if not isinstance(suggested_title, str) or not 1 <= len(suggested_title.strip()) <= 8:
                 raise ValueError("invalid title")
-            tags = result["tags"]
-            if not isinstance(tags, list) or len(tags) > LIMITS["tags"] or any(
-                not isinstance(tag, dict) or set(tag) != {"name", "evidence"}
-                or not isinstance(tag["name"], str) or not tag["name"].strip() or len(tag["name"].strip()) > LIMITS["tag"]
-                or not isinstance(tag["evidence"], str) for tag in tags
-            ):
-                raise ValueError("invalid tags")
-            # 본문에서 근거를 대지 못한 태그(예: 기존 목록에만 있는 무관한 태그)는 빼고, 나머지 제안은 살린다.
-            # shortcut: 근거 구절의 실재만 확인하고 그 구절이 태그와 맞는지는 판단하지 못한다; 품질 평가 데이터가 생기면 재검토.
-            tags = [tag for tag in tags if _plain(tag["evidence"]) and _plain(tag["evidence"]) in _plain(body)]
+            tags = _validated_tags(result["tags"], body)
             issues = result["issues"]
             if not isinstance(issues, list) or len(issues) > 10:
                 raise ValueError("invalid issues")
@@ -142,6 +151,13 @@ class EditorSuggester:
                            for k in ("excerpt", "reason", "suggestion"))
                     or not _plain(issue["excerpt"]) or _plain(issue["excerpt"]) not in _plain(body)):
                     raise ValueError("invalid issue")
+            if not tags:
+                # 전체 점검에서 주제를 놓친 경우 태그만 다시 묻는다. 근거 검사는 같은 규칙을 쓴다.
+                tag_prompt = "제목: " + title + "\n본문:\n" + body
+                tag_result = _decode_json(self._chat.generate(TAG_INSTRUCTION, tag_prompt))
+                if not isinstance(tag_result, dict) or not isinstance(tag_result.get("tags"), list):
+                    raise ValueError("invalid tag suggestion")
+                tags = _validated_tags(tag_result["tags"], body)
             # 근거 구절이 본문에 있다는 것만 확인되므로, 작성자가 관련성을 판단하도록 근거를 함께 돌려준다.
             evidence = {}
             for tag in tags:

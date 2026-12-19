@@ -51,6 +51,12 @@ def search_posts():
     return jsonify(total=total, posts=posts)
 
 
+@bp.get("/tags")
+def list_page_flags():
+    """현재 저장된 Page Flags 이름만 반환한다. MCP 클라이언트의 추천 전에 읽는다."""
+    return jsonify(page_flags=_store().list_tags())
+
+
 @bp.get("/<post_id>")
 def get_post(post_id):
     return jsonify(_found(_store().get(post_id)))

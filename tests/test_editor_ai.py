@@ -55,7 +55,7 @@ def test_overlong_model_title_gets_one_correction_request():
     chat = CorrectingChat("")
     assert EditorSuggester(chat).suggest("", "TCP 연결을 설명한다", []) == {
         "title": "TCP 연결", "tags": [], "tag_evidence": {}, "issues": [], "sections": [], "comment_sections": [], "reviewed_comment_ids": []}
-    assert len(chat.calls) == 2
+    assert len(chat.calls) == 3  # 제목 재요청 뒤 태그만 별도로 재요청
     assert "8자" in chat.calls[1][0]
 
 
@@ -254,7 +254,25 @@ def test_tag_with_empty_evidence_is_dropped(evidence):
 def test_zero_relevant_tags_is_a_valid_suggestion():
     result, chat = suggest_tags(INDEX_BODY, [])
     assert result == {"title": "인덱스", "tags": [], "tag_evidence": {}, "issues": [], "sections": [], "comment_sections": [], "reviewed_comment_ids": []}
-    assert len(chat.calls) == 1
+    assert len(chat.calls) == 2
+
+
+def test_empty_tags_get_a_new_topic_tag_on_correction():
+    class CorrectingChat(FakeChat):
+        def generate(self, instruction, prompt):
+            self.calls.append((instruction, prompt))
+            if len(self.calls) == 1:
+                return '{"title":"캐시 만료","tags":[],"issues":[]}'
+            return '{"tags":[{"name":"캐시","evidence":"캐시에 값이 남아 있어도"}]}'
+
+    body = "캐시에 값이 남아 있어도 만료되면 사용하지 않는다."
+    chat = CorrectingChat("")
+    result = EditorSuggester(chat).suggest("만료와 무효화", body, ["Agent", "DBMS"])
+    assert result["tags"] == ["캐시"]
+    assert result["tag_evidence"] == {"캐시": "캐시에 값이 남아 있어도"}
+    assert len(chat.calls) == 2
+    assert "새 태그" in chat.calls[1][0]
+    assert "제목" not in chat.calls[1][0]
 
 
 @pytest.mark.parametrize("tag", ["네트워크", {"name": "네트워크"}, {"name": "", "evidence": "인덱스"},

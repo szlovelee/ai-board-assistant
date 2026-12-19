@@ -1,9 +1,9 @@
-"""게시판 MCP 서버(stdio): save_markdown_note(저장), search_notes(Notebook 찾기), get_study_status(학습 상태·요약),
-summarize_note(Notebook 본문·Sticky Memo 요약) 4개를 노출한다.
+"""게시판 MCP 서버(stdio): save_markdown_note(저장), list_page_flags(기존 Page Flags), search_notes(Notebook 찾기),
+get_study_status(학습 상태·요약), summarize_note(Notebook 본문·Sticky Memo 요약) 5개를 노출한다.
 
 실행: 게시판 서버(`.venv/bin/python run.py`, 기본 http://127.0.0.1:5001)를 먼저 켠 뒤 `.venv/bin/python -m board.mcp_server`.
 이 프로세스는 Mongo·Chroma·Gemini를 직접 쓰지 않고 실행 중인 게시판 서버의 웹 API만 부른다(같은 색인·그래프 경로).
-설정: BOARD_API_URL(로컬 http 원점만, 기본 http://127.0.0.1:5001), BOARD_API_TIMEOUT(초, 기본 120: AI 응답 포함).
+설정: BOARD_API_URL(로컬 http 원점만, 기본 http://127.0.0.1:5001), BOARD_API_TIMEOUT(초, 기본 120).
 stdout은 MCP 프로토콜이 쓰므로 호출 로그(board.mcp)는 stderr로 보낸다.
 """
 import json
@@ -15,7 +15,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError, WithJsonSchema
 
-from .mcp_tools import BoardClient, get_study_status, log, save_markdown_note, search_notes, summarize_note
+from .mcp_tools import BoardClient, get_study_status, list_page_flags, log, save_markdown_note, search_notes, summarize_note
 
 # SDK(Pydantic)는 int 인자에 true→1, "5"→5를 바꿔 넣는다. 값은 그대로 받아 search_notes가 정수만 허용하고(오류도 board.mcp 로그),
 # 스키마는 정수로 알린다.
@@ -43,11 +43,20 @@ def build_server(client):
     server = _LoggedFastMCP("ai-board")
 
     @server.tool(name="save_markdown_note",
-                 description="Markdown 한 건을 받아 게시판 서버의 AI 점검으로 제목·Page Flags(최대 3개)를 만들고 새 Notebook으로 저장한다. "
+                 description="Markdown 한 건과 클라이언트 에이전트가 추천한 제목·Page Flags(1~3개)를 받아 새 Notebook으로 저장한다. "
+                             "저장 전에 list_page_flags를 호출해 현재 이름을 확인하라. 본문을 읽고 짧고 구체적인 제목을 정하라. "
+                             "기존 Page Flags 중 주제에 맞는 이름을 우선 쓰고, 충분히 나타내지 못하거나 관련 이름이 없으면 새 이름을 만들어라. "
+                             "결정한 값을 title·page_flags에 넣어라. 게시판 서버의 AI 제안은 호출하지 않는다. "
                              "저장 즉시 서버가 RAG 색인과 그래프 계산에 넣는다. 파일 경로나 여러 건은 받지 않는다. "
                              "save_unconfirmed 오류면 다시 호출하기 전에 글이 이미 저장됐는지 확인한다.")
-    def save_markdown_note_tool(markdown: str) -> str:
-        return _reply(save_markdown_note(client, markdown))
+    def save_markdown_note_tool(markdown: str, title: str, page_flags: list[str]) -> str:
+        return _reply(save_markdown_note(client, markdown, title, page_flags))
+
+    @server.tool(name="list_page_flags",
+                 description="현재 서버에 저장된 Page Flags의 정확한 이름만 반환한다. Markdown 저장 전에 호출해 기존 이름을 본문과 비교하라. "
+                             "맞는 기존 이름을 우선 사용하고, 주제를 충분히 나타내지 못하거나 관련 이름이 없으면 새 Page Flag를 만든다. 읽기 전용, AI 호출 없음.")
+    def list_page_flags_tool() -> str:
+        return _reply(list_page_flags(client))
 
     @server.tool(name="search_notes",
                  description="Notebook(학습 기록 글)을 키워드(제목·본문·Sticky Memo, 100자 이하)·Page Flags(모두 포함, 최대 3개)·"

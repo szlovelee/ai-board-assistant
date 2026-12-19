@@ -30,7 +30,7 @@ flowchart LR
     subgraph PROJECT["이 프로젝트 — 같은 컴퓨터에서 실행"]
         WEB["앱 클라이언트<br/>브라우저 JS"]
         subgraph MCP["MCP 서버 프로세스 — python -m board.mcp_server"]
-            TOOL["FastMCP: save_markdown_note · search_notes · get_study_status"] --> BRIDGE["mcp_tools: BoardClient"]
+            TOOL["FastMCP: list_page_flags · save_markdown_note · search_notes · get_study_status · summarize_note"] --> BRIDGE["mcp_tools: BoardClient"]
         end
         subgraph APP["앱 서버 프로세스 — python run.py"]
             API["Flask HTTP API"] --> SERVICE["posts_service: 글 저장"]
@@ -54,20 +54,20 @@ flowchart LR
 | **MCP 서버** | `board/mcp_server.py`의 별도 stdio 프로세스다. `mcp_tools.py`가 앱 서버에 로컬 HTTP로 요청하며 DB·Chroma·Gemini는 직접 열지 않는다. MCP용 HTTP 포트는 없다. |
 | **외부 MCP 호스트** | 이 프로젝트 밖의 AI 앱·IDE 등이다. 그 안의 MCP 클라이언트가 **같은 컴퓨터에서** MCP 서버를 자식 프로세스로 실행하고, 표준 입출력(stdin/stdout)으로 도구 목록·호출·결과를 주고받는다. 네트워크를 통한 원격 MCP 서버 접속은 현재 구현하지 않았다. |
 
-`save_markdown_note(markdown)`은 **MCP 호스트 → MCP 서버(stdio) → 앱 서버(HTTP)** 순서로 `POST /api/editor/suggest`(제목·태그·구간 제목 제안), `POST /api/posts`(저장·RAG 갱신 시도), `GET /api/rag/posts/{id}`(색인 상태), `GET /api/graph/posts/{id}/links`(새 글이 낀 연결만 확인)를 호출한다. 따라서 앱 서버가 먼저 켜져 있어야 하며, MCP 호스트만으로 글을 저장할 수 없다. 색인 실패 시 글 저장은 성공할 수 있으므로 반환된 상태를 확인한다. 읽기 도구 `search_notes`(→ `GET /api/posts/search`)와 `get_study_status`(→ `GET /api/study/status`, 고른 Notebook이면 `GET /api/study/concepts/{id}`·`GET /api/posts/{id}`)도 같은 방식으로 앱 서버 HTTP만 부른다. 향후 `Agent`도 DB와 별도의 게시글 원본을 두지 않는다.
+Markdown 저장은 **MCP 호스트 → MCP 서버(stdio) → 앱 서버(HTTP)** 순서로 동작한다. 호스트의 클라이언트 에이전트가 `list_page_flags()`(→ `GET /api/posts/tags`)로 현재 Page Flags 이름을 받은 뒤 본문에 맞는 기존 이름을 우선 고르고, 부족하거나 없으면 새 이름을 만든다. `save_markdown_note(markdown, title, page_flags)`는 이를 검증한 뒤 `POST /api/posts`(저장·RAG 갱신 시도), `GET /api/rag/posts/{id}`(색인 상태), `GET /api/graph/posts/{id}/links`(새 글이 낀 연결만 확인)를 호출한다. 서버 AI 제안 API는 호출하지 않는다. 앱 서버는 먼저 켜져 있어야 하며, MCP 호스트만으로 글을 저장할 수 없다. 색인 실패 시 글 저장은 성공할 수 있으므로 반환된 상태를 확인한다. 읽기 도구 `search_notes`(→ `GET /api/posts/search`)와 `get_study_status`(→ `GET /api/study/status`, 고른 Notebook이면 `GET /api/study/concepts/{id}`·`GET /api/posts/{id}`)도 같은 방식으로 앱 서버 HTTP만 부른다. 향후 `Agent`도 DB와 별도의 게시글 원본을 두지 않는다.
 
 ## 3. 현재 소스 구조와 책임
 
-아래는 현재 작업 트리 코드의 역할이다. MCP 도구는 4개(`save_markdown_note`·`search_notes`·`get_study_status`, 2026-12-16; `summarize_note`, 2026-12-17)이고 독립 Agent 탭(`agent_api.py`, LLM 도구 선택 루프 프로토타입)이 있다. 정적 vendor 파일과 글꼴은 외부 라이브러리·라이선스 및 로컬 폰트 자산이다.
+아래는 현재 작업 트리 코드의 역할이다. MCP 도구는 5개(`list_page_flags`·`save_markdown_note`·`search_notes`·`get_study_status`·`summarize_note`)이고 독립 Agent 탭(`agent_api.py`, LLM 도구 선택 루프 프로토타입)이 있다. 정적 vendor 파일과 글꼴은 외부 라이브러리·라이선스 및 로컬 폰트 자산이다.
 
 | 서버 스크립트 | 역할 |
 |---|---|
 | `run.py`, `board/__init__.py` | `.env` 로드·서버 실행 / Flask 앱 생성, DB·AI 의존성 연결, 오류 처리·라우트 등록, CLI 명령 |
-| `posts_api.py`, `posts_validation.py`, `posts_store.py` | 게시글·댓글 HTTP 경로(키워드·Page Flags·KST 기간 검색 `GET /api/posts/search` 포함) / 입력·상한 검사(검색 조건 `validate_search`는 MCP와 공유) / MongoDB 저장·조회·직렬화 |
+| `posts_api.py`, `posts_validation.py`, `posts_store.py` | 게시글·댓글 HTTP 경로(기존 Page Flags 이름 `GET /api/posts/tags`, 키워드·Page Flags·KST 기간 검색 `GET /api/posts/search` 포함) / 입력·상한 검사(검색 조건 `validate_search`는 MCP와 공유) / MongoDB 저장·조회·직렬화 |
 | `posts_service.py` | 글 작성·수정의 검증 → 저장 → RAG 갱신 흐름(HTTP 없음). 웹 HTTP API가 쓰고, MCP 도구도 서버 HTTP를 거쳐 같은 경계를 밟는다. 문서 파싱·중복·실패 정책은 미정 |
 | `uploads_api.py`, `image_store.py` | 이미지 업로드·제공 HTTP 경로 / 이미지 형식·크기 검사 및 파일 저장 |
 | `rendering.py`, `sections.py` | 안전한 Markdown·코드·수식 HTML 변환과 헤딩 위치 / 퀴즈·RAG가 공유하는 노트 구간 분할, AI 구간 제목·note 분류(`section_meta`) 해석 |
-| `mcp_tools.py`, `mcp_server.py` | MCP 도구 본체: Markdown 한 건을 실행 중인 게시판 서버의 웹 경로로 저장(`POST /api/editor/suggest` → `POST /api/posts` → `GET /api/rag/posts/{id}`·`/api/graph/posts/{id}/links`로 색인·간선 확인). 로컬 http 원점만 허용, 입력 검증·오류 코드·`board.mcp` 호출 로그(SDK 인자 검증이 본체 전에 거부한 호출도 도구명·`invalid_input`만 기록, 입력값 미기록), 저장 응답을 못 받으면 재시도하지 않음(`save_unconfirmed`) / 읽기 도구 `search_notes`·`get_study_status`(고른 Notebook만 `POST /api/study/concepts/{id}/summary`로 서버 AI 내용 요약 1회, 실패 시 `available: false`) / 읽기 도구 `summarize_note`(같은 요약 경로만 호출해 본문 요약·Sticky Memo 요약·메모 수 반환, 실패는 오류) / stdio MCP 서버(`python -m board.mcp_server`, 도구 4개). MCP 프로세스는 Mongo·Chroma·Gemini를 직접 열지 않아 6절의 동시 접근 금지를 지키면서 웹 작성과 같은 `create_post`·RagSync 즉시 색인을 밟는다 |
+| `mcp_tools.py`, `mcp_server.py` | MCP 도구 본체: `list_page_flags`로 현재 이름만 조회(`GET /api/posts/tags`, AI 없음), 클라이언트가 정한 제목·Page Flags와 Markdown 한 건을 실행 중인 게시판 서버의 웹 경로로 저장(`POST /api/posts` → `GET /api/rag/posts/{id}`·`/api/graph/posts/{id}/links`로 색인·간선 확인). 로컬 http 원점만 허용, 입력 검증·오류 코드·`board.mcp` 호출 로그(SDK 인자 검증이 본체 전에 거부한 호출도 도구명·`invalid_input`만 기록, 입력값 미기록), 저장 응답을 못 받으면 재시도하지 않음(`save_unconfirmed`) / 읽기 도구 `search_notes`·`get_study_status`(고른 Notebook만 `POST /api/study/concepts/{id}/summary`로 서버 AI 내용 요약 1회, 실패 시 `available: false`) / 읽기 도구 `summarize_note`(같은 요약 경로만 호출해 본문 요약·Sticky Memo 요약·메모 수 반환, 실패는 오류) / stdio MCP 서버(`python -m board.mcp_server`, 도구 5개). MCP 프로세스는 Mongo·Chroma·Gemini를 직접 열지 않아 6절의 동시 접근 금지를 지키면서 웹 작성과 같은 `create_post`·RagSync 즉시 색인을 밟는다 |
 | `rag_api.py`, `rag_answer.py` | RAG 질문·Agent용 짧은 근거 안내(`POST /api/rag/brief`: `/ask`와 같은 검색·기준 점수·출처, 1~2문장 평문, 근거 부족이면 출처 없음)·목록 의미 검색(`POST /api/rag/search`: 조각 상위 30개를 Notebook별 최고 점수로 묶고 `RAG_MIN_SCORE` 미만 제외, LLM 없음)·일반 설명·노트 초안 HTTP 경로, 글별 색인 상태 `GET /api/rag/posts/{id}`(읽기 전용: 조각 지문이 현재 내용과 같으면 indexed, 옛 지문 stale, 없음 not_indexed) / Gemini 설명·출처 있는 답변·근거 부족 처리 |
 | `note_draft.py` | AI 설명을 Markdown note 초안으로 만들고 원문 내 중복 위치 확인(저장은 별도) |
 | `rag_documents.py`, `rag_index.py` | 게시글·댓글의 검색 문서·조각·지문 / Gemini embedding, Chroma 검색·색인·저장 후 갱신 |

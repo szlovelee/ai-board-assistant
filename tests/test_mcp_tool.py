@@ -1,5 +1,5 @@
 """MCP 도구 save_markdown_note: 별도 MCP 프로세스는 Mongo·Chroma를 직접 열지 않고, 실행 중인 게시판 서버의
-웹과 같은 HTTP 경로(POST /api/editor/suggest → POST /api/posts)를 밟는다. 그래서 저장 직후 RagSync가 같은 서버 프로세스에서
+웹과 같은 HTTP 저장 경로(POST /api/posts)를 밟는다. 그래서 저장 직후 RagSync가 같은 서버 프로세스에서
 조각·embedding·Chroma를 갱신하고, 그래프 노드·추천 간선 계산에 들어간다. 색인 성공은 GET /api/rag/posts/{id}로 확인한다.
 
 실제 Flask 서버(스레드, 진짜 HTTP)에 가짜 embedding·가짜 LLM을 넣는다. Mongo는 임시 DB, Chroma는 tmp_path만 쓴다.
@@ -23,6 +23,8 @@ from board.mcp_tools import BoardClient, BoardConfigError, save_markdown_note
 TEST_MONGO_URI = os.environ.get("TEST_MONGO_URI")
 needs_mongo = pytest.mark.skipif(not TEST_MONGO_URI, reason="TEST_MONGO_URI 미설정: 실제 MongoDB 테스트 생략")
 NOTE = "도입 설명.\n\n# TCP\n세 번의 패킷을 교환한다.\n"
+NOTE_TITLE = "TCP 연결"
+NOTE_FLAGS = ["네트워크"]
 
 
 class FakeChat:
@@ -100,16 +102,19 @@ def test_mcp_save_goes_through_running_server_to_rag_chunks_and_threshold_graph_
     other = web.post("/api/posts", json={"title": "요리", "body": "김치찌개 끓이기", "tags": []}).get_json()
 
     with caplog.at_level(logging.INFO, logger="board.mcp"):
-        tools, (result, bad, missing) = call_over_protocol(BoardClient(base), {"markdown": NOTE}, {"markdown": "  "}, {})
-    save_tool = next(t for t in tools if t.name == "save_markdown_note")  # 도구 4개(읽기 3개는 test_mcp_read_tools·test_mcp_summarize)
-    assert save_tool.inputSchema["required"] == ["markdown"]
+        tools, (result, bad, missing) = call_over_protocol(BoardClient(base),
+            {"markdown": NOTE, "title": NOTE_TITLE, "page_flags": NOTE_FLAGS},
+            {"markdown": "  ", "title": NOTE_TITLE, "page_flags": NOTE_FLAGS}, {})
+    save_tool = next(t for t in tools if t.name == "save_markdown_note")  # 읽기 도구는 test_mcp_read_tools·test_mcp_summarize
+    assert set(save_tool.inputSchema["required"]) == {"markdown", "title", "page_flags"}
+    assert "list_page_flags" in save_tool.description and "새 이름" in save_tool.description
     data = json.loads(result.content[0].text)
-    assert result.isError is False and data["ok"] is True and chat.calls == 1
+    assert result.isError is False and data["ok"] is True and chat.calls == 0
     assert bad.isError is True and "invalid_input" in bad.content[0].text and missing.isError is True
 
     saved = app.extensions["post_store"].get(data["id"])
     assert (saved["title"], saved["body"], saved["tags"], saved["author"]) == ("TCP 연결", NOTE, ["네트워크"], "unknown")
-    assert list(saved["section_meta"]["titles"].values()) == ["도입"]  # 웹 작성과 같은 저장 서비스·구간 메타
+    assert "section_meta" not in saved  # 클라이언트가 주지 않은 AI 구간 제목은 생성하지 않는다
     assert len(posts(app)) == 3  # 그래프 노드(글 목록)에 바로 나타나고 중복 없음
 
     # 같은 서버 프로세스의 RagSync가 즉시 색인했다: Chroma에 이 글의 조각이 있다.
@@ -130,7 +135,7 @@ def test_mcp_save_goes_through_running_server_to_rag_chunks_and_threshold_graph_
 def test_embedding_failure_keeps_web_contract_post_saved_once_and_index_reported_not_indexed(board):
     app, base, embed, _ = board
     embed.fail = True
-    result = save_markdown_note(BoardClient(base), NOTE)
+    result = save_markdown_note(BoardClient(base), NOTE, NOTE_TITLE, NOTE_FLAGS)
     assert result["ok"] is True and result["index"] == {"status": "not_indexed", "chunks": 0}
     assert result["graph_links"] == []  # 벡터가 없으면 간선도 없다(임의 간선 없음)
     assert len(posts(app)) == 1
@@ -156,7 +161,7 @@ def test_rag_disabled_server_saves_like_web_and_mcp_reports_index_unknown(tmp_pa
     app = create_app({"MONGO_URI": TEST_MONGO_URI, "MONGO_DB_NAME": db_name, "TESTING": True, "RAG_CHAT": FakeChat()})
     server, base = serve(app)
     try:
-        result = save_markdown_note(BoardClient(base), NOTE)
+        result = save_markdown_note(BoardClient(base), NOTE, NOTE_TITLE, NOTE_FLAGS)
         assert result["ok"] is True and result["index"]["status"] == "unknown" and result["graph_links"] is None
         assert app.test_client().get(f"/api/rag/posts/{result['id']}").status_code == 503
     finally:
@@ -167,14 +172,14 @@ def test_rag_disabled_server_saves_like_web_and_mcp_reports_index_unknown(tmp_pa
 
 
 @needs_mongo
-def test_ai_disabled_server_returns_suggest_failed_and_saves_nothing(tmp_path):
+def test_ai_disabled_server_still_saves_client_metadata(tmp_path):
     db_name = f"ai_board_test_{uuid.uuid4().hex[:8]}"
     app = create_app({"MONGO_URI": TEST_MONGO_URI, "MONGO_DB_NAME": db_name, "TESTING": True})  # AI·RAG 모두 꺼짐
     server, base = serve(app)
     try:
-        result = save_markdown_note(BoardClient(base), NOTE)
-        assert result["ok"] is False and result["error"]["code"] == "suggest_failed" and "GEMINI_API_KEY" in result["error"]["message"]
-        assert posts(app) == []
+        result = save_markdown_note(BoardClient(base), NOTE, NOTE_TITLE, NOTE_FLAGS)
+        assert result["ok"] is True and result["title"] == NOTE_TITLE and result["tags"] == NOTE_FLAGS
+        assert len(posts(app)) == 1
     finally:
         server.shutdown()
         mongo = app.extensions["mongo_client"]
@@ -221,7 +226,31 @@ class Stub:
         self.server.server_close()
 
 
-SUGGESTED = {"title": "TCP", "tags": [], "issues": [], "sections": []}
+def test_client_metadata_is_saved_without_server_ai_request():
+    stub = Stub({("POST", "/api/posts"): (201, {"id": "p1", "title": "캐시 만료", "tags": ["Redis", "TTL"]}, 0)})
+    try:
+        result = save_markdown_note(BoardClient(stub.base), NOTE, "캐시 만료", ["Redis", "TTL"])
+        assert result["ok"] is True
+        assert result["title"] == "캐시 만료" and result["tags"] == ["Redis", "TTL"]
+        assert stub.requests[0][:2] == ("POST", "/api/posts")
+        assert json.loads(stub.requests[0][2]) == {"title": "캐시 만료", "body": NOTE, "tags": ["Redis", "TTL"]}
+        assert all(path != "/api/editor/suggest" for _, path, _ in stub.requests)
+    finally:
+        stub.close()
+
+
+def test_mcp_protocol_requires_client_title_and_page_flags():
+    stub = Stub({("POST", "/api/posts"): (201, {"id": "p1", "title": NOTE_TITLE, "tags": NOTE_FLAGS}, 0)})
+    try:
+        tools, (saved, missing) = call_over_protocol(BoardClient(stub.base),
+            {"markdown": NOTE, "title": NOTE_TITLE, "page_flags": NOTE_FLAGS}, {"markdown": NOTE})
+        schema = next(t for t in tools if t.name == "save_markdown_note").inputSchema
+        assert set(schema["required"]) == {"markdown", "title", "page_flags"}
+        assert saved.isError is False and json.loads(saved.content[0].text)["ok"] is True
+        assert missing.isError is True
+        assert [path for _, path, _ in stub.requests] == ["/api/posts", "/api/rag/posts/p1", "/api/graph/posts/p1/links"]
+    finally:
+        stub.close()
 
 
 @pytest.mark.parametrize("markdown", ["", "   \n", None, 3, "x" * 50001])
@@ -229,9 +258,24 @@ def test_invalid_input_is_rejected_before_any_request(markdown, caplog):
     stub = Stub({})
     try:
         with caplog.at_level(logging.INFO, logger="board.mcp"):
-            result = save_markdown_note(BoardClient(stub.base), markdown)
+            result = save_markdown_note(BoardClient(stub.base), markdown, NOTE_TITLE, NOTE_FLAGS)
         assert result["ok"] is False and result["error"]["code"] == "invalid_input" and stub.requests == []
         assert any("invalid_input" in r.getMessage() for r in caplog.records if r.name == "board.mcp")
+    finally:
+        stub.close()
+
+
+@pytest.mark.parametrize("title,page_flags", [
+    ("", NOTE_FLAGS), ("x" * 201, NOTE_FLAGS), (NOTE_TITLE, None), (NOTE_TITLE, []),
+    (NOTE_TITLE, ["a", "b", "c", "d"]),
+    (NOTE_TITLE, [""]), (NOTE_TITLE, ["x" * 31]),
+])
+def test_invalid_client_metadata_is_rejected_before_any_request(title, page_flags):
+    stub = Stub({})
+    try:
+        result = save_markdown_note(BoardClient(stub.base), NOTE, title, page_flags)
+        assert result["ok"] is False and result["error"]["code"] == "invalid_input"
+        assert stub.requests == []
     finally:
         stub.close()
 
@@ -241,38 +285,15 @@ def test_unreachable_server_is_explicit_and_saves_nothing(caplog):
     base = stub.base
     stub.close()  # 이 포트에는 이제 아무도 듣지 않는다
     with caplog.at_level(logging.INFO, logger="board.mcp"):
-        result = save_markdown_note(BoardClient(base), NOTE)
+        result = save_markdown_note(BoardClient(base), NOTE, NOTE_TITLE, NOTE_FLAGS)
     assert result["ok"] is False and result["error"]["code"] == "server_unavailable"
     assert any("server_unavailable" in r.getMessage() for r in caplog.records if r.name == "board.mcp")
 
 
-@pytest.mark.parametrize("status,code", [(503, "suggest_failed"), (500, "suggest_failed"), (400, "invalid_input")])
-def test_suggest_failure_including_db_read_error_never_posts(status, code):
-    stub = Stub({("POST", "/api/editor/suggest"): (status, {"error": {"message": "데이터베이스에 연결할 수 없습니다."}}, 0)})
-    try:
-        result = save_markdown_note(BoardClient(stub.base), NOTE)
-        assert result["ok"] is False and result["error"]["code"] == code
-        assert "데이터베이스" in result["error"]["message"]
-        assert [r[1] for r in stub.requests] == ["/api/editor/suggest"]
-    finally:
-        stub.close()
-
-
-def test_suggest_timeout_never_posts():
-    stub = Stub({("POST", "/api/editor/suggest"): (200, SUGGESTED, 2)})
-    try:
-        result = save_markdown_note(BoardClient(stub.base, timeout=0.3), NOTE)
-        assert result["ok"] is False and result["error"]["code"] == "timeout"
-        assert [r[1] for r in stub.requests] == ["/api/editor/suggest"]
-    finally:
-        stub.close()
-
-
 def test_post_timeout_is_unconfirmed_and_not_retried_so_no_duplicate():
-    stub = Stub({("POST", "/api/editor/suggest"): (200, SUGGESTED, 0),
-                 ("POST", "/api/posts"): (201, {"id": "x"}, 2)})
+    stub = Stub({("POST", "/api/posts"): (201, {"id": "x"}, 2)})
     try:
-        result = save_markdown_note(BoardClient(stub.base, timeout=0.3), NOTE)
+        result = save_markdown_note(BoardClient(stub.base, timeout=0.3), NOTE, NOTE_TITLE, NOTE_FLAGS)
         assert result["ok"] is False and result["error"]["code"] == "save_unconfirmed"
         assert "다시 시도하기 전에" in result["error"]["message"]
         assert [r[1] for r in stub.requests].count("/api/posts") == 1
@@ -281,10 +302,9 @@ def test_post_timeout_is_unconfirmed_and_not_retried_so_no_duplicate():
 
 
 def test_post_rejection_is_save_failed_and_not_retried():
-    stub = Stub({("POST", "/api/editor/suggest"): (200, SUGGESTED, 0),
-                 ("POST", "/api/posts"): (503, {"error": {"message": "데이터베이스에 연결할 수 없습니다."}}, 0)})
+    stub = Stub({("POST", "/api/posts"): (503, {"error": {"message": "데이터베이스에 연결할 수 없습니다."}}, 0)})
     try:
-        result = save_markdown_note(BoardClient(stub.base), NOTE)
+        result = save_markdown_note(BoardClient(stub.base), NOTE, NOTE_TITLE, NOTE_FLAGS)
         assert result["ok"] is False and result["error"]["code"] == "save_failed"
         assert [r[1] for r in stub.requests].count("/api/posts") == 1
     finally:
@@ -299,12 +319,12 @@ SAVED = {"id": "p1", "title": "TCP", "tags": []}
     ((404, {"error": {"message": "없음"}}, 0), None),
     ((503, {"error": {"message": "꺼짐"}}, 0), None)])
 def test_graph_links_come_from_per_post_endpoint_not_full_graph(graph, expected):
-    stub = Stub({("POST", "/api/editor/suggest"): (200, SUGGESTED, 0), ("POST", "/api/posts"): (201, SAVED, 0),
+    stub = Stub({("POST", "/api/posts"): (201, SAVED, 0),
                  ("GET", "/api/graph/posts/p1/links"): graph,
                  ("GET", "/api/graph/links"): (200, {"links": [{"source": "p1", "target": "x", "score": 0.99}],
                                                      "min_score": 0.77}, 0)})
     try:
-        result = save_markdown_note(BoardClient(stub.base), NOTE)
+        result = save_markdown_note(BoardClient(stub.base), NOTE, NOTE_TITLE, NOTE_FLAGS)
         assert result["ok"] is True and result["graph_links"] == expected
         assert result["min_score"] == (0.77 if expected is not None else None)
         paths = [r[1] for r in stub.requests]

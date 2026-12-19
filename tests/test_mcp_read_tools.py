@@ -43,6 +43,29 @@ def make(web, title, body, tags=()):
     return web.post("/api/posts", json={"title": title, "body": body, "tags": list(tags)}).get_json()
 
 
+def test_list_page_flags_returns_current_names_without_ai_or_full_posts():
+    stub = Stub({("GET", "/api/posts/tags"): (200, {"page_flags": ["DBMS", "Redis", "TTL"]}, 0)})
+    try:
+        tools, (result,) = call(BoardClient(stub.base), "list_page_flags", {})
+        assert "list_page_flags" in {t.name for t in tools}
+        assert result.isError is False
+        assert json.loads(result.content[0].text) == {"ok": True, "page_flags": ["DBMS", "Redis", "TTL"]}
+        assert [(method, path) for method, path, _ in stub.requests] == [("GET", "/api/posts/tags")]
+    finally:
+        stub.close()
+
+
+@needs_mongo
+def test_list_page_flags_over_protocol_reads_saved_names_without_ai(board):
+    app, base = board
+    web = app.test_client()
+    make(web, "캐시", "Redis 캐시 만료", ["Redis", "TTL"])
+    make(web, "만료", "TTL", ["TTL"])
+    _, (result,) = call(BoardClient(base), "list_page_flags", {})
+    assert result.isError is False
+    assert json.loads(result.content[0].text) == {"ok": True, "page_flags": ["Redis", "TTL"]}
+
+
 @needs_mongo
 def test_search_notes_over_protocol_uses_server_search_with_flags_and_logs_without_keyword(board, caplog):
     app, base = board
@@ -54,7 +77,7 @@ def test_search_notes_over_protocol_uses_server_search_with_flags_and_logs_witho
                                           {"keyword": "handshake", "page_flags": ["Network"]},
                                           {"date_from": "2026-12-31", "date_to": "2026-12-01"}, {})
     names = {t.name for t in tools}
-    assert names == {"save_markdown_note", "search_notes", "get_study_status", "summarize_note"}
+    assert names == {"save_markdown_note", "list_page_flags", "search_notes", "get_study_status", "summarize_note"}
     data = json.loads(found.content[0].text)
     assert found.isError is False and data["ok"] is True and data["total"] == 1
     note = data["notebooks"][0]
